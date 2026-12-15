@@ -1,0 +1,11 @@
+# CHANGES.md — yunbao (雲豹) v0.1 prototype on rocky2 (2026-12-16, 臺北時間)
+格式：變更 | 舊值 | 新值 | 復原方式
+
+1. 建立專案目錄 /rustboy/2026/12/16/yunbao/（tmp/ logs/ results/ docs/ sql/ yunbao/） | 無 | 新目錄 | 整個目錄可移除（日終整理時決定）
+2. cargo pgrx new yunbao → yunbao/（crate）；cargo build、cargo pgrx package 產生 yunbao/target/（可重建） | 無 | target/ | 刪 target/ 即可（可重建）
+   重用既有 ~/.cargo、cargo-pgrx 0.19.5、~/.pgrx/config.toml（pg19 → /usr/pgsql-19/bin/pg_config），未重新 init、未改設定。
+3. 02:39 sudo cp 進系統 PG 19 | 舊：無這 3 個檔（logs/03_install_before.txt） | 新：/usr/pgsql-19/lib/yunbao.so（1.6 MB, lib_t）、/usr/pgsql-19/share/extension/yunbao.control、yunbao--0.1.0.sql（logs/03_install_after.txt 含 sha256） | 復原：先 DROP EXTENSION／dropdb yunbao01，再 sudo rm 這 3 個檔。未改 postgresql.conf、未設 shared_preload_libraries、未重啟。
+4. 02:40 從 tstk01 唯讀匯出電表資料到 tmp/m_*.csv（約 1.22M 列）；tstk01 未寫入 | 無 | tmp/m_*.csv | 日終整理時刪除
+5. 02:40 createdb yunbao01（測試用） | 無 | db yunbao01 | dropdb yunbao01
+6. 02:45 yunbao01 內的測試物件：schema m（電表資料複本）、schema t（t.err 測試輔助函式、t.daily_state 6,083 列，平行測試用的一般表） | 無 | 只在 yunbao01 | dropdb yunbao01 一次清掉
+7. 02:47 cargo pgrx test pg19 嘗試一次：安裝到系統目錄失敗（Permission denied），沒有改到系統檔案（yunbao.so sha256 不變），只在 yunbao/target/ 多出測試建置。磁碟 / 剩餘空間從 13G 降到 9.7G（主要是 target/ 的 dev、release、test 三套建置，都可以重建） | 復原：刪掉 yunbao/target/

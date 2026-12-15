@@ -1,0 +1,4 @@
+lsd: /usr/pgsql-19/lib/yunbao.so: No such file or directory (os error 2).
+
+lsd: /usr/pgsql-19/share/extension/yunbao*: No such file or directory (os error 2).
+

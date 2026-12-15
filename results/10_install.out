@@ -1,0 +1,100 @@
+BEGIN
+時間: 0.059 ms
+SET
+時間: 0.027 ms
+SET
+時間: 0.012 ms
+SET
+時間: 0.025 ms
+CREATE EXTENSION
+時間: 3.369 ms
+┌─────────┬────────────┬──────────────┐
+│ extname │ extversion │ extnamespace │
+├─────────┼────────────┼──────────────┤
+│ yunbao  │ 0.1.0      │ yunbao       │
+└─────────┴────────────┴──────────────┘
+(1 筆資料)
+
+時間: 0.407 ms
+┌────────────────┐
+│ yunbao_version │
+├────────────────┤
+│ 0.1.0          │
+└────────────────┘
+(1 筆資料)
+
+時間: 0.057 ms
+┌─────────┬───────┐
+│ prokind │ count │
+├─────────┼───────┤
+│ a       │     8 │
+│ f       │    34 │
+└─────────┴───────┘
+(2 筆資料)
+
+時間: 0.786 ms
+┌─────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────┬─────────────┬─────────────┐
+│   proname   │                                                  args                                                   │ has_combine │ proparallel │
+├─────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────────┼─────────────┤
+│ arg_max     │ arg anyelement, val anycompatible                                                                       │ f           │ s           │
+│ arg_min     │ arg anyelement, val anycompatible                                                                       │ f           │ s           │
+│ counter_agg │ ts timestamp with time zone, value double precision                                                     │ t           │ s           │
+│ counter_agg │ ts timestamp with time zone, value double precision, policy text                                        │ t           │ s           │
+│ counter_agg │ ts timestamp with time zone, value double precision, policy text, epoch bigint                          │ t           │ s           │
+│ quality_agg │ ts timestamp with time zone, value double precision, max_gap interval, spike_threshold double precision │ t           │ s           │
+│ rollup      │ yunbao.counter_state                                                                                    │ t           │ s           │
+│ series_agg  │ ts timestamp with time zone, value double precision                                                     │ t           │ s           │
+└─────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────┴─────────────┴─────────────┘
+(8 筆資料)
+
+時間: 0.624 ms
+┌───────────────┐
+│    typname    │
+├───────────────┤
+│ counter_state │
+│ series_state  │
+└───────────────┘
+(2 筆資料)
+
+時間: 0.141 ms
+CREATE SCHEMA
+時間: 0.052 ms
+CREATE TABLE
+時間: 0.837 ms
+CREATE TABLE
+時間: 0.370 ms
+CREATE TABLE
+時間: 0.269 ms
+CREATE TABLE
+時間: 0.493 ms
+CREATE TABLE
+時間: 0.288 ms
+COPY 100
+時間: 0.919 ms
+COPY 566483
+時間: 511.141 ms
+COPY 648218
+時間: 633.001 ms
+COPY 131
+時間: 0.424 ms
+COPY 6000
+時間: 16.121 ms
+ANALYZE
+時間: 61.286 ms
+CREATE SCHEMA
+時間: 0.068 ms
+CREATE FUNCTION
+時間: 1.199 ms
+┌──────────────┬────────┐
+│      t       │ count  │
+├──────────────┼────────┤
+│ inject_log   │    131 │
+│ truth_daily  │   6000 │
+│ reading_15m  │ 566483 │
+│ power_sample │ 648218 │
+└──────────────┴────────┘
+(4 筆資料)
+
+時間: 42.568 ms
+COMMIT
+時間: 0.544 ms

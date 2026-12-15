@@ -1,0 +1,118 @@
+BEGIN
+時間: 0.164 ms
+SET
+時間: 0.102 ms
+SET
+時間: 0.014 ms
+SET
+時間: 0.031 ms
+SET
+時間: 0.018 ms
+空值顯示為 "[NULL]"。
+SELECT 6083
+時間: 191.656 ms
+ANALYZE
+時間: 2.139 ms
+SET
+時間: 0.125 ms
+SET
+時間: 0.023 ms
+SET
+時間: 0.013 ms
+SET
+時間: 0.012 ms
+SET
+時間: 0.014 ms
+┌──────────────────────────────────────────────────────────┐
+│                        QUERY PLAN                        │
+├──────────────────────────────────────────────────────────┤
+│ Finalize GroupAggregate                                  │
+│   Group Key: meter_id                                    │
+│   ->  Gather Merge                                       │
+│         Workers Planned: 4                               │
+│         ->  Partial GroupAggregate                       │
+│               Group Key: meter_id                        │
+│               ->  Sort                                   │
+│                     Sort Key: meter_id                   │
+│                     ->  Parallel Seq Scan on reading_15m │
+└──────────────────────────────────────────────────────────┘
+(9 筆資料)
+
+時間: 0.158 ms
+┌────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                                           QUERY PLAN                                           │
+├────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Aggregate (actual rows=1.00 loops=1)                                                           │
+│   ->  Finalize GroupAggregate (actual rows=100.00 loops=1)                                     │
+│         Group Key: reading_15m.meter_id                                                        │
+│         ->  Gather Merge (actual rows=412.00 loops=1)                                          │
+│               Workers Planned: 4                                                               │
+│               Workers Launched: 4                                                              │
+│               ->  Partial GroupAggregate (actual rows=82.40 loops=5)                           │
+│                     Group Key: reading_15m.meter_id                                            │
+│                     ->  Sort (actual rows=113296.60 loops=5)                                   │
+│                           Sort Key: reading_15m.meter_id                                       │
+│                           Sort Method: external merge  Disk: 5952kB                            │
+│                           Worker 0:  Sort Method: external merge  Disk: 3720kB                 │
+│                           Worker 1:  Sort Method: external merge  Disk: 3744kB                 │
+│                           Worker 2:  Sort Method: quicksort  Memory: 3701kB                    │
+│                           Worker 3:  Sort Method: external merge  Disk: 3616kB                 │
+│                           ->  Parallel Seq Scan on reading_15m (actual rows=113296.60 loops=5) │
+└────────────────────────────────────────────────────────────────────────────────────────────────┘
+(16 筆資料)
+
+時間: 45.715 ms
+CREATE TABLE
+時間: 0.643 ms
+INSERT 0 1
+時間: 77.121 ms
+INSERT 0 1
+時間: 67.510 ms
+INSERT 0 1
+時間: 141.118 ms
+INSERT 0 1
+時間: 4.074 ms
+INSERT 0 1
+時間: 0.908 ms
+┌──────────────────────────────────────────────────────────┐
+│                        QUERY PLAN                        │
+├──────────────────────────────────────────────────────────┤
+│ Finalize GroupAggregate                                  │
+│   Group Key: meter_id                                    │
+│   ->  Gather Merge                                       │
+│         Workers Planned: 4                               │
+│         ->  Partial GroupAggregate                       │
+│               Group Key: meter_id                        │
+│               ->  Sort                                   │
+│                     Sort Key: meter_id                   │
+│                     ->  Parallel Seq Scan on daily_state │
+└──────────────────────────────────────────────────────────┘
+(9 筆資料)
+
+時間: 0.237 ms
+SET
+時間: 0.037 ms
+INSERT 0 1
+時間: 76.794 ms
+INSERT 0 1
+時間: 68.569 ms
+INSERT 0 1
+時間: 125.404 ms
+INSERT 0 1
+時間: 3.601 ms
+INSERT 0 1
+時間: 0.715 ms
+┌───────┬─────────────────────────┬──────────────┬──────────────┬──────┐
+│  id   │          what           │  parallel_h  │   serial_h   │ same │
+├───────┼─────────────────────────┼──────────────┼──────────────┼──────┤
+│ T-P01 │ counter_agg             │ fe06151b25e0 │ fe06151b25e0 │ t    │
+│ T-P01 │ counter_agg_whole_table │ {"v":1,"poli │ {"v":1,"poli │ t    │
+│ T-P01 │ quality_agg             │ 107e1ec9562a │ 107e1ec9562a │ t    │
+│ T-P01 │ rollup                  │ 10e676e66068 │ 10e676e66068 │ t    │
+│ T-P01 │ series_agg              │ 6330ab605d5d │ 6330ab605d5d │ t    │
+└───────┴─────────────────────────┴──────────────┴──────────────┴──────┘
+(5 筆資料)
+
+時間: 0.341 ms
+COMMIT
+時間: 10.349 ms

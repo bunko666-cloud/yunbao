@@ -1,0 +1,13 @@
+yunbao (雲豹) — 自有 PostgreSQL 時間序列函式庫 v0.1 原型，rocky2，2026-12-16（臺北）
+狀態：未發佈、未推送。謙哥 2026-12-16 02:26 定名。
+CHANGES.md   系統變更紀錄（舊值／新值／復原）
+docs/        DESIGN.md（設計，zh-TW）、TEST_LIST.md（測試清單）、VERIFICATION_LOG.md（驗證紀錄）
+yunbao/      pgrx 0.19.5 crate（src/*.rs、yunbao.control、Cargo.toml）；target/ 為建置輸出（可重建）
+sql/         驗證腳本（BEGIN; SET LOCAL statement_timeout / temp_file_limit; … COMMIT）
+results/     每支腳本的 psql 輸出（*.out）
+logs/        長指令紀錄（cargo build、pgrx package、安裝）
+tmp/         暫存（從 tstk01 匯出的電表資料 CSV 等），工作結束後一次整理
+sql/01-02    從 tstk01 唯讀匯出（電表資料、toolkit cmp_counter 結果）到 tmp/
+sql/10       安裝 + 載入 yunbao01（schema m 資料複本、schema t 測試輔助）
+sql/11-19    驗證：11 counter 手算、12 counter 電表（v2；v1 參考 SQL 有錯，輸出在 tmp/）、13 平行、14-15 arg_max/min、16-17 resample、18-19 quality
+tmp/m_*.csv  匯出的 CSV（約 1.22M 列）；tmp/12_counter_meter.v1_refsql_bug.out 第一次（參考 SQL 錯）的輸出

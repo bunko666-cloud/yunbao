@@ -1,0 +1,52 @@
+BEGIN
+時間: 0.134 ms
+SET
+時間: 0.033 ms
+SET
+時間: 0.015 ms
+SET
+時間: 0.020 ms
+SET
+時間: 0.018 ms
+空值顯示為 "[NULL]"。
+┌───────────────────────────────┬──────────────────────────┬──────────────────────────┐
+│              id               │           got            │         expected         │
+├───────────────────────────────┼──────────────────────────┼──────────────────────────┤
+│ basic max                     │ y                        │ y                        │
+│ basic min                     │ x                        │ x                        │
+│ tie max -> smaller arg        │ b                        │ b                        │
+│ tie min -> smaller arg        │ b                        │ b                        │
+│ tie, reversed input order     │ b                        │ b                        │
+│ NULL rows skipped             │ c                        │ c                        │
+│ all NULL -> NULL              │ [NULL]                   │ [NULL]                   │
+│ timestamptz val               │ late                     │ late                     │
+│ int arg, text val (collation) │ 2                        │ 2                        │
+│ numeric val                   │ n2                       │ n2                       │
+│ return type                   │ timestamp with time zone │ timestamp with time zone │
+│ empty -> NULL                 │ [NULL]                   │ [NULL]                   │
+└───────────────────────────────┴──────────────────────────┴──────────────────────────┘
+(12 筆資料)
+
+時間: 1.928 ms
+┌────────────────┬───┬───┬─────────┐
+│       id       │ a │ v │ running │
+├────────────────┼───┼───┼─────────┤
+│ running window │ a │ 1 │ a       │
+│ running window │ b │ 3 │ b       │
+│ running window │ c │ 2 │ b       │
+└────────────────┴───┴───┴─────────┘
+(3 筆資料)
+
+時間: 0.141 ms
+┌──────────────┬───────────────────────────────────────────────────────────────────────┐
+│      id      │                                result                                 │
+├──────────────┼───────────────────────────────────────────────────────────────────────┤
+│ json arg     │ ERROR: yunbao: the arg type (oid 114) has no default btree ordering   │
+│ json val     │ ERROR: yunbao: the value type (oid 114) has no default btree ordering │
+│ jsonb arg ok │ {"b": 2}                                                              │
+└──────────────┴───────────────────────────────────────────────────────────────────────┘
+(3 筆資料)
+
+時間: 0.910 ms
+COMMIT
+時間: 0.037 ms

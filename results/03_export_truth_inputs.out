@@ -1,0 +1,12 @@
+BEGIN
+時間: 0.102 ms
+SET
+時間: 0.036 ms
+SET
+時間: 0.012 ms
+COPY 39
+時間: 1.858 ms
+COPY 1
+時間: 2.044 ms
+COMMIT
+時間: 0.032 ms
