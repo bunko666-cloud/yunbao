@@ -27,3 +27,20 @@
 | T-Q01 | quality 手算 | 18_quality_hand：含重複、衝突、缺口、突波、凹陷、重置 | jsonb 各鍵 = 手算值 |
 | T-Q02 | quality 電表 | 19_quality_meter：max_gap 20 分、thr 50 kWh；vs 純 SQL 同規則；vs inject_log | gaps、spikes、dips、unexplained 與純 SQL 完全相同；spikes=4、dips=6、unexplained=10 對上注入事件 |
 | T-X01 | cargo pgrx test | cargo pgrx test pg19（2 個 #[pg_test]） | 可行就跑一次；不可行記原因 |
+
+## 第二批（v0.2.0）
+
+| ID | 測什麼 | 怎麼測（腳本） | 通過條件 |
+|---|---|---|---|
+| T-V01 | 安裝 0.2.0＋真值重建 | sql/20：重裝擴充；用產生器公式重建 m.truth_kw15 | 0.2.0；真值 vs truth_daily 差 0；乾淨電表讀數 vs 累計真值 ≤ 0.0005 |
+| T-T01 | time_bucket 手算 | sql/21：臺北、紐約 DST、加爾各答、自訂 origin | 21 項全對 |
+| T-T02 | 對 date_trunc／date_bin | sql/21：一年 14,123 個時間點 × 3 時區 × 6 寬度；15 分 vs date_bin | 不一致 0 |
+| T-T03 | time_bucket_range | sql/21：DST 日 23h／25h、upper = 下一桶起點、ts 落在區間內 | 全對 |
+| T-T04 | time_bucket 錯誤 | sql/21 | 混用、≤0、infinity、錯的時區都 ERROR；NULL → NULL |
+| T-B01 | bucket_usage 格點手算 | sql/22 | 各桶 usage／status／readings = 手算；加總 = delta；空桶有值；需量 = usage÷0.25h |
+| T-B02 | 政策與 epoch | sql/22 | reset {2,1,2}、ignore {2,0,2}、epoch 加總 9，各自等於 counter_agg 的 delta |
+| T-B03 | 任意區間、錯誤、格式 | sql/22 | idx 照輸入順序；範圍外 → no_data；錯誤皆 ERROR；JSON 往返相等 |
+| T-B04 | 加總 = 整段 delta（電表） | sql/23：100 台 × 3 模式，15 分格點涵蓋全部讀數 | 每台差 < 1e-6 |
+| T-B05 | TOU 時段 A vs 純 SQL、vs 真值 | sql/23：80 台乾淨電表、204 個實例 | 實際 ts vs 純 SQL 方法 d < 1e-6；名目 ts、邊界讀數齊全 vs 真值 ≤ 0.001；每台加總 = delta |
+| T-B06 | 空實例不會消失 | sql/23 | 列數 = 實例 × 電表，usage 無 NULL |
+| T-B07 | 15 分鐘需量 | sql/23 | 前後讀數齊全的區塊 vs 真值 ≤ 0.005 kW；實際 ts vs 純 SQL < 1e-6 |

@@ -9,3 +9,10 @@
 5. 02:40 createdb yunbao01（測試用） | 無 | db yunbao01 | dropdb yunbao01
 6. 02:45 yunbao01 內的測試物件：schema m（電表資料複本）、schema t（t.err 測試輔助函式、t.daily_state 6,083 列，平行測試用的一般表） | 無 | 只在 yunbao01 | dropdb yunbao01 一次清掉
 7. 02:47 cargo pgrx test pg19 嘗試一次：安裝到系統目錄失敗（Permission denied），沒有改到系統檔案（yunbao.so sha256 不變），只在 yunbao/target/ 多出測試建置。磁碟 / 剩餘空間從 13G 降到 9.7G（主要是 target/ 的 dev、release、test 三套建置，都可以重建） | 復原：刪掉 yunbao/target/
+
+## 第二批（v0.2.0，2026-12-16 02:49 起，臺北時間）
+8. 02:49 git init（本機版本紀錄，branch main；repo 自己的 user.name=RustBoy、user.email=rustboy@localhost，沒有改 global 設定）；.gitignore 排除 yunbao/target/、tmp/。沒有 remote，沒有 push | 無 | /rustboy/2026/12/16/yunbao/.git（約 364K） | 刪掉 .git 目錄即可
+9. 02:50 從 tstk01 唯讀匯出 zero_iv 與 h() 的定義到 tmp/（sql/03） | 無 | tmp/m_zero_iv.csv、tmp/m_h_def.txt | 日終整理
+10. 02:53 sudo cp v0.2.0 到系統 PG 19：yunbao.so 換新、control 的 default_version 從 0.1.0 改成 0.2.0、新增 yunbao--0.2.0.sql（0.1.0 的 sql 留著） | 舊：yunbao.so sha256 27905d1c…ae909、default_version 0.1.0 | 新：見 logs/06_install_v02_after.txt（最後一次 de5307ae…c4c5b） | 還原：cp 回 v0.1 的建置（git d74389f 可以重建）或 DROP EXTENSION 後 sudo rm 檔案
+11. 02:53 第一次 sql/20 因為 lib.rs 的 $$ 被我的編輯程式改成 $ 而失敗，整筆交易 ROLLBACK（沒有留下任何變更），輸出留在 tmp/20_v1_dollar_quote_bug.out；修正後重建並重新安裝 .so
+12. 02:55 yunbao01：DROP TABLE t.daily_state（我自己的測試表）；DROP EXTENSION yunbao + CREATE EXTENSION yunbao VERSION '0.2.0'（還沒發佈，所以沒有寫升級腳本）；新增 m.zero_iv、m.h()、m.truth_kw15（576,000 列，產生器真值）、m.rd（讀數＋名目時間）、m.mclass | 只在 yunbao01 | dropdb yunbao01

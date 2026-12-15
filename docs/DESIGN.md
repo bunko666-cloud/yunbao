@@ -175,3 +175,64 @@ v0.1 範圍不變，以下列為需求或未來工作：
 ## 13. 待決補充
 - D6 rollup 遇到不相鄰狀態：v0.1 是接起來；v0.2 加上桶範圍後，預設要 ERROR 還是接起來。
 - D7 cargo pgrx test：pgrx 的測試框架要把擴充裝進 pg_config 指到的系統 PG 目錄，用一般使用者會 Permission denied。可以改用 pgrx 自己管理的 PG 19（cargo pgrx init 下載編譯，約多 1 GB）讓測試能跑，或維持現在 SQL 腳本驗證的做法。
+
+
+## 14. 第二批（v0.2.0，2026-12-16 02:49 起；謙哥授權夜間繼續開發，D1–D7 維持原預設、不做決定）
+
+### 14.1 time_bucket／time_bucket_range（8.5）
+```sql
+yunbao.time_bucket(width interval, ts timestamptz, origin timestamptz DEFAULT NULL, tz text DEFAULT NULL) → timestamptz
+yunbao.time_bucket_range(width interval, ts timestamptz, origin timestamptz DEFAULT NULL, tz text DEFAULT NULL) → tstzrange [start, end)
+-- 例：time_bucket('1 day', ts, tz => 'America/New_York')；tz 省略時用 session 的 TimeZone（所以是 STABLE）
+```
+寬度分三類，每類各有一條規則（規則即資料，寫成表）：
+| 寬度 | 規則 | 預設 origin |
+|---|---|---|
+| 只有月／年（'1 month'、'3 months'、'1 year'） | 在 tz 的當地曆月上切：從 origin 起數幾個月，落在哪一段就是哪一桶 | 當地 2000-01-01 00:00（所以 3 months = 季、1 year = 年） |
+| 含日／週（'1 day'、'1 week'、'2 days 12 hours'） | 在 tz 的當地牆鐘時間上用 date_bin 切，再換回 timestamptz；DST 那天是 23h 或 25h | 當地 2000-01-03 00:00（週一，所以週從週一開始） |
+| 只有時間（'1 hour'、'15 minutes'、'24 hours'） | 依絕對時間用 date_bin 切（不受 DST 影響，秋令重複的那一小時會分成兩桶） | 當地 2000-01-03 00:00 那個瞬間 |
+- 月＋日（或時間）混用 → ERROR；寬度 ≤ 0、infinity → ERROR；NULL → NULL。
+- '1 day' 和 '24 hours' 刻意不同：前者照當地日曆，後者照絕對時間（跟 PG interval 的語意一致）。
+- origin 的日如果是 31 日，遇到短的月份會落在月底（PG 的月份加法），各桶一律從 origin 起算，不會累積誤差。
+- 實作用 plpgsql，交給 PG 的 AT TIME ZONE、date_bin、make_interval 去做；時區規則不自己重寫（依 pg-extension 實務「能交給 PG 內建的就不重做」）。
+- DST 春令跳過的當地時刻（某些時區的午夜）由 PG AT TIME ZONE 的規則決定；臺北沒有 DST。
+
+### 14.2 counter_series_agg 與 bucket_usage／bucket_demand（8.6）：解決邊界洩漏
+```sql
+yunbao.counter_series_agg(ts timestamptz, value float8 [, policy text [, epoch bigint]]) → counter_series_state
+yunbao.bucket_usage(s counter_series_state, start timestamptz, stop timestamptz, width interval, max_gap interval DEFAULT NULL)
+   → TABLE(bucket_start, bucket_end, usage float8, readings bigint, max_span_seconds float8, status text)
+yunbao.bucket_usage(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL)
+   → TABLE(idx int, bucket_start, bucket_end, usage, readings, max_span_seconds, status)    -- 任意區間（TOU 時段實例、曆月）
+yunbao.bucket_demand(s counter_series_state, start, stop, width interval DEFAULT '15 minutes', max_gap interval DEFAULT NULL)
+   → TABLE(bucket_start, bucket_end, demand float8, status text)    -- demand = usage ÷ 寬度（小時），kWh → kW
+```
+**模型**（一條規則，所有桶共用）：
+1. 排序後的讀數 t_0 < … < t_n，用和 counter_agg 相同的步驟規則累加：A(t_0)=0，A(t_i)=A(t_{i−1})+step_i（reset／ignore 政策；epoch 改變那一步為 0）。
+2. U(t) = A 的線性內插；t ≤ t_0 時固定為 A(t_0)，t ≥ t_n 時固定為 A(t_n)。
+3. usage(桶) = U(end) − U(start)。
+
+**由此直接得到的性質**：
+- **不會洩漏**：每個邊界只算一次 U(邊界)，前一桶的 end 就是下一桶的 start，所以「桶的加總 = 整段 delta」（連續的桶互相抵消；T-B04 實測差 0）。
+- **空桶不會消失**：只要在資料範圍內，沒有讀數的桶也有值（內插），readings = 0；完全在資料範圍外的桶 usage = NULL、status = 'no_data'（明確定義的 NULL）。
+- **邊界歸屬**：由內插決定，不用「哪筆讀數屬於哪個桶」的歸屬規則，所以沒有 07 說的結束時間歸屬錯置問題。
+- **status**：'no_data'（完全在範圍外，NULL）＞ 'partial'（桶超出第一筆或最後一筆讀數，只算到有資料的部分）＞ 'gap'（和桶重疊的讀數對中，間隔超過 max_gap 的，數值是跨缺口內插的）＞ 'ok'。
+- **readings**：落在 [start, end) 的讀數筆數；max_span_seconds 是和桶重疊的讀數對中最長的間隔。
+- **時間戳抖動**：內插用的是傳入的 ts。讀數的值如果屬於名目時間（例如每 15 分抄表、時間戳有 0–44 秒抖動），呼叫端應該先把 ts 對齊名目時間再傳入（例如 date_bin），結果才會和真值一致（T-B05：名目時間誤差 ≤ 0.001 kWh；實際時間戳最大 2.43 kWh）。v0.2 不替使用者猜要不要對齊（待決 D11）。
+- 格點版的 width 不可含月，1 天固定 24 小時；需要曆月或當地日的桶，就用 time_bucket_range 產生 tstzrange[] 傳給區間版。
+- 和 rollup 的關係：bucket_usage 用的是完整的讀數序列（counter_series_state，每台每點 8+8+9 bytes），不是 counter_state，所以不會有 rollup 不相鄰的問題（第 12 節第 1 點）。代價是狀態比較大；把 counter_state 加上桶邊界插值，留給 v0.3（D6）。
+
+### 14.3 TOU 第 12 節四點的處理現況
+| 第 12 節 | v0.2 現況 |
+|---|---|
+| 1 rollup 不相鄰 | 未改（D6 待決）；改用 bucket_usage 時不受影響 |
+| 2 沒讀數就沒狀態 | 已解決：bucket_usage 對每個輸入的桶都回一列（T-B06：122 個沒讀數的實例都有值） |
+| 3 邊界歸屬 | 已解決：邊界內插，不需要歸屬規則（T-B05） |
+| 4 15 分鐘 delta = 0 | 已解決：bucket_demand（T-B07：齊全區塊誤差 ≤ 0.004 kW） |
+
+### 14.4 新的待決事項（不影響目前預設）
+- D8 time_bucket 只有時間的寬度（'1 hour'）照絕對時間切（目前）；要不要像 '1 day' 一樣改成照當地牆鐘時間切（秋令重複的那一小時會併成一桶）。
+- D9 epoch 改變（換表）的空窗在 bucket_usage 裡是 0、status 仍是 'ok'；要不要加一個 status（例如 'epoch_change'）或改成 NULL。
+- D10 跨過大缺口（離線）的桶：目前給內插值＋status 'gap'（讓總和守恆）；要不要提供「超過 max_gap 就給 NULL」的模式（總和就不再守恆）。
+- D11 時間戳對齊名目時間：要不要內建 snap 參數（例如 snap => '15 minutes'），還是維持由呼叫端自己對齊。
+- D12 time_bucket 用 plpgsql 實作（目前，正確性交給 PG）；要不要之後改用 Rust 實作。

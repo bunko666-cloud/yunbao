@@ -9,6 +9,7 @@ pub mod counter;
 pub mod points;
 pub mod quality;
 pub mod series;
+pub mod usage;
 
 /// Library version string.
 #[pg_extern(immutable, parallel_safe)]
@@ -58,6 +59,71 @@ CREATE AGGREGATE arg_max(arg anyelement, val anycompatible) (
 CREATE AGGREGATE arg_min(arg anyelement, val anycompatible) (
     SFUNC = yb_arg_min_trans, STYPE = internal, FINALFUNC = yb_arg_final,
     FINALFUNC_EXTRA, PARALLEL = SAFE);
+
+-- counter_series_agg (batch 2) -----------------------------------------------
+CREATE AGGREGATE counter_series_agg(ts timestamptz, value double precision) (
+    SFUNC = yb_points_trans, STYPE = internal, FINALFUNC = yb_counter_series_final,
+    COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
+    DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_series_agg(ts timestamptz, value double precision, policy text) (
+    SFUNC = yb_counter_trans_p, STYPE = internal, FINALFUNC = yb_counter_series_final,
+    COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
+    DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_series_agg(ts timestamptz, value double precision, policy text, epoch bigint) (
+    SFUNC = yb_counter_trans_pe, STYPE = internal, FINALFUNC = yb_counter_series_final,
+    COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
+    DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
+CREATE FUNCTION bucket_usage(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL)
+RETURNS TABLE (idx int, bucket_start timestamptz, bucket_end timestamptz, usage double precision,
+               readings bigint, max_span_seconds double precision, status text)
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT * FROM yunbao.yb_bucket_usage_arrays(s,
+    ARRAY(SELECT CASE WHEN isempty(b) OR lower_inf(b) THEN NULL ELSE lower(b) END FROM unnest(buckets) WITH ORDINALITY u(b, o) ORDER BY o),
+    ARRAY(SELECT CASE WHEN isempty(b) OR upper_inf(b) THEN NULL ELSE upper(b) END FROM unnest(buckets) WITH ORDINALITY u(b, o) ORDER BY o),
+    max_gap)
+$$;
+-- time_bucket (batch 2) -------------------------------------------------------
+-- months/years -> calendar months in tz (default origin 2000-01-01 00:00 local);
+-- days/weeks (with optional time part) -> local wall-clock via date_bin (default origin Monday 2000-01-03 00:00 local);
+-- pure time widths (hours, minutes, '24 hours') -> absolute time via date_bin (default origin Monday 2000-01-03 00:00 local, as an instant).
+CREATE FUNCTION time_bucket_range(width interval, ts timestamptz, origin timestamptz DEFAULT NULL, tz text DEFAULT NULL)
+RETURNS tstzrange LANGUAGE plpgsql STABLE PARALLEL SAFE AS $$
+DECLARE
+  z text := coalesce(tz, current_setting('TimeZone'));
+  m int; d int; tp interval; lo timestamp; o timestamp; md int; k int; s timestamp; oa timestamptz; sa timestamptz;
+BEGIN
+  IF width IS NULL OR ts IS NULL THEN RETURN NULL; END IF;
+  IF NOT isfinite(ts) THEN RAISE EXCEPTION 'yunbao: time_bucket does not accept infinite timestamps'; END IF;
+  m := (extract(year FROM width) * 12 + extract(month FROM width))::int;
+  d := extract(day FROM width)::int;
+  tp := width - make_interval(months => m, days => d);
+  IF m <> 0 THEN
+    IF d <> 0 OR tp <> interval '0' THEN
+      RAISE EXCEPTION 'yunbao: time_bucket width cannot mix months/years with days or time (got %)', width;
+    END IF;
+    IF m < 0 THEN RAISE EXCEPTION 'yunbao: time_bucket width must be positive (got %)', width; END IF;
+    lo := ts AT TIME ZONE z;
+    o := coalesce(origin AT TIME ZONE z, timestamp '2000-01-01 00:00');
+    md := (extract(year FROM lo)::int - extract(year FROM o)::int) * 12 + (extract(month FROM lo)::int - extract(month FROM o)::int);
+    IF o + make_interval(months => md) > lo THEN md := md - 1; END IF;
+    k := floor(md::numeric / m)::int * m;
+    s := o + make_interval(months => k);
+    RETURN tstzrange(s AT TIME ZONE z, (s + make_interval(months => m)) AT TIME ZONE z, '[)');
+  ELSIF d <> 0 THEN
+    IF d < 0 OR tp < interval '0' THEN RAISE EXCEPTION 'yunbao: time_bucket width must be positive (got %)', width; END IF;
+    lo := ts AT TIME ZONE z;
+    o := coalesce(origin AT TIME ZONE z, timestamp '2000-01-03 00:00');
+    s := date_bin(width, lo, o);
+    RETURN tstzrange(s AT TIME ZONE z, (s + width) AT TIME ZONE z, '[)');
+  ELSE
+    IF tp <= interval '0' THEN RAISE EXCEPTION 'yunbao: time_bucket width must be positive (got %)', width; END IF;
+    oa := coalesce(origin, timestamp '2000-01-03 00:00' AT TIME ZONE z);
+    sa := date_bin(width, ts, oa);
+    RETURN tstzrange(sa, sa + width, '[)');
+  END IF;
+END $$;
+CREATE FUNCTION time_bucket(width interval, ts timestamptz, origin timestamptz DEFAULT NULL, tz text DEFAULT NULL)
+RETURNS timestamptz LANGUAGE sql STABLE PARALLEL SAFE AS $$ SELECT lower(yunbao.time_bucket_range(width, ts, origin, tz)) $$;
 "#,
     name = "yunbao_aggregates",
     finalize

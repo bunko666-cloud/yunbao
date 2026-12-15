@@ -11,3 +11,10 @@ sql/01-02    從 tstk01 唯讀匯出（電表資料、toolkit cmp_counter 結果
 sql/10       安裝 + 載入 yunbao01（schema m 資料複本、schema t 測試輔助）
 sql/11-19    驗證：11 counter 手算、12 counter 電表（v2；v1 參考 SQL 有錯，輸出在 tmp/）、13 平行、14-15 arg_max/min、16-17 resample、18-19 quality
 tmp/m_*.csv  匯出的 CSV（約 1.22M 列）；tmp/12_counter_meter.v1_refsql_bug.out 第一次（參考 SQL 錯）的輸出
+第二批（v0.2.0）：
+.git/        本機版本紀錄（沒有 remote）；.gitignore 排除 yunbao/target/、tmp/
+sql/03       唯讀匯出 zero_iv 與 h() 定義（重建真值用）
+sql/20       重裝 0.2.0 + 重建產生器真值（m.truth_kw15、m.rd、m.mclass）
+sql/21       time_bucket 驗證；sql/22 bucket_usage 手算；sql/23 電表：加總守恆、TOU 時段 A、空實例、15 分鐘需量
+yunbao/src/usage.rs  counter_series_agg／bucket_usage／bucket_demand；time_bucket 是 lib.rs 裡的 plpgsql
+tmp/20_v1_dollar_quote_bug.out  第一次 sql/20 的輸出（$$ 被我的編輯程式改壞，已 ROLLBACK）
