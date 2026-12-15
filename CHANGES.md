@@ -18,3 +18,4 @@
 12. 02:55 yunbao01：DROP TABLE t.daily_state（我自己的測試表）；DROP EXTENSION yunbao + CREATE EXTENSION yunbao VERSION '0.2.0'（還沒發佈，所以沒有寫升級腳本）；新增 m.zero_iv、m.h()、m.truth_kw15（576,000 列，產生器真值）、m.rd（讀數＋名目時間）、m.mclass | 只在 yunbao01 | dropdb yunbao01
 13. 06:50 D1 已決：新增 LICENSE（PostgreSQL License 全文，版權人 bunko666-cloud）；DESIGN.md 第 28、159 行改成已決；Cargo.toml 原本就是 license = "PostgreSQL"，不用改 | 舊：無 LICENSE | 新：LICENSE | 還原：git revert 這個 commit
 14. 06:52 D2 已決：維持 schema yunbao、不加前綴；DESIGN.md 第 160 行改成已決；程式不用改 | 還原：git revert
+15. 06:56 D3 已決：狀態時間維持 int8 微秒；DESIGN.md 第 161 行改成已決；程式不用改 | 還原：git revert
