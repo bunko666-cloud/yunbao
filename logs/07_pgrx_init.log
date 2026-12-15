@@ -4,3 +4,5 @@
 [32m[1m     Renaming[0m[39m /home/bunko/.pgrx/19.0_unpack/postgresql-19.0 -> /home/bunko/.pgrx/19.0
 [32m[1m  Configuring[0m[39m Postgres v19.0
 [32m[1m    Compiling[0m[39m Postgres v19.0
+[32m[1m   Installing[0m[39m Postgres v19.0 to /home/bunko/.pgrx/19.0/pgrx-install
+[32m[1m   Validating[0m[39m /home/bunko/.pgrx/19.0/pgrx-install/bin/pg_config

@@ -231,7 +231,7 @@ yunbao.bucket_demand(s counter_series_state, start, stop, width interval DEFAULT
 | 4 15 分鐘 delta = 0 | 已解決：bucket_demand（T-B07：齊全區塊誤差 ≤ 0.004 kW） |
 
 ### 14.4 新的待決事項（不影響目前預設）
-- D8 time_bucket 只有時間的寬度（'1 hour'）照絕對時間切（目前）；要不要像 '1 day' 一樣改成照當地牆鐘時間切（秋令重複的那一小時會併成一桶）。
+- D8 純時間寬度的桶：**已決（2026-12-16 06:57）維持照絕對時間切、不加選項**（每個小時桶都真的是一小時；與 PG date_bin 一致；要牆鐘請先 AT TIME ZONE 轉當地時間再切）。
 - D9 epoch 改變（換表）的空窗在 bucket_usage 裡是 0、status 仍是 'ok'；要不要加一個 status（例如 'epoch_change'）或改成 NULL。
 - D10 跨過大缺口（離線）的桶：目前給內插值＋status 'gap'（讓總和守恆）；要不要提供「超過 max_gap 就給 NULL」的模式（總和就不再守恆）。
 - D11 時間戳對齊名目時間：要不要內建 snap 參數（例如 snap => '15 minutes'），還是維持由呼叫端自己對齊。
