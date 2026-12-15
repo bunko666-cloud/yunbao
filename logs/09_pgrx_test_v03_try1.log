@@ -1,0 +1,100 @@
+[32m[1m       Using[0m[39m [37m[1mCliArgument("pg19")[0m[39m and `pg_config` from [36m/home/bunko/.pgrx/19.0/pgrx-install/bin/pg_config[39m
+CARGO_TARGET_DIR="/rustboy/2026/12/16/yunbao/yunbao/target" PGRX_ALL_FEATURES="false" PGRX_BUILD_PROFILE="dev" PGRX_FEATURES="pg19 pg_test" PGRX_MANIFEST_PATH="/rustboy/2026/12/16/yunbao/yunbao/Cargo.toml" PGRX_NO_DEFAULT_FEATURES="true" PGRX_NO_SCHEMA="false" "/home/bunko/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/cargo" "test" "--manifest-path" "/rustboy/2026/12/16/yunbao/yunbao/Cargo.toml" "--features" "pg19 pg_test" "--no-default-features"
+   Compiling yunbao v0.3.0 (/rustboy/2026/12/16/yunbao/yunbao)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.28s
+     Running unittests src/lib.rs (target/debug/build/yunbao/3ba09e7a11a89714/out/yunbao-3ba09e7a11a89714)
+
+running 11 tests
+[32m[1m       Using[0m[39m [37m[1mPgConfig("pg19")[0m[39m and `pg_config` from [36m/home/bunko/.pgrx/19.0/pgrx-install/bin/pg_config[39m
+[32m[1m    Building[0m[39m extension with features [36mpg19 pg_test[39m
+[32m[1m     Running[0m[39m command [36m"/home/bunko/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/cargo" "rustc" "--lib" "--manifest-path" "/rustboy/2026/12/16/yunbao/yunbao/Cargo.toml" "--features" "pg19 pg_test" "--no-default-features" "--message-format=json-render-diagnostics" "--" "-C" "link-arg=-Wl,--no-gc-sections"[39m
+   Compiling yunbao v0.3.0 (/rustboy/2026/12/16/yunbao/yunbao)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.03s
+[32m[1m  Installing[0m[39m extension
+[32m[1m     Copying[0m[39m control file to [36m/home/bunko/.pgrx/19.0/pgrx-install/share/postgresql/extension/yunbao.control[39m
+[32m[1m     Copying[0m[39m shared library to [36m/home/bunko/.pgrx/19.0/pgrx-install/lib/postgresql/yunbao.so[39m
+[32m[1m  Discovered[0m[39m [36m[1m66[0m[39m SQL entities: [36m[1m1[0m[39m schemas ([36m[1m1[0m[39m unique), [36m[1m61[0m[39m functions, [36m[1m3[0m[39m types, [36m[1m0[0m[39m enums, [36m[1m1[0m[39m sqls, [36m[1m0[0m[39m ords, [36m[1m0[0m[39m hashes, [36m[1m0[0m[39m aggregates, [36m[1m0[0m[39m triggers
+[32m[1m     Writing[0m[39m SQL entities to /home/bunko/.pgrx/19.0/pgrx-install/share/postgresql/extension/yunbao--0.3.0.sql
+[32m[1m    Finished[0m[39m installing yunbao
+test tests::pg_t_arg_max_tie ... ok
+test tests::pg_t_points_serial_v2_roundtrip ... ok
+test tests::pg_t_state_roundtrips ... ok
+test tests::pg_t_counter_reset_hand ... ok
+test tests::pg_t_tz_scan_berlin ... ok
+test tests::pg_t_tb_rs_errors_and_nulls ... ok
+test tests::pg_t_v1_v2_mixing ... ok
+test tests::pg_t_snap_conflict_message ... FAILED
+test tests::pg_t_rollup_messages ... FAILED
+test tests::pg_t_tb_rs_grid ... ok
+test tests::pg_t_tb_rs_dst ... ok
+
+failures:
+
+---- tests::pg_t_snap_conflict_message stdout ----
+
+thread 'tests::pg_t_snap_conflict_message' (42711) panicked at /home/bunko/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pgrx-tests-0.19.5/src/framework.rs:195:9:
+
+
+Postgres Messages:
+[37m[2m[2026-12-16 07:26:01.988 CST] [42978] [6b21cc89.a7e2]: LOG:  starting PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 14.4.1 20260724 (Red Hat 14.4.1-5), 64-bit
+[2026-12-16 07:26:01.988 CST] [42978] [6b21cc89.a7e2]: LOG:  listening on IPv6 address "::1", port 26791
+[2026-12-16 07:26:01.988 CST] [42978] [6b21cc89.a7e2]: LOG:  listening on IPv4 address "127.0.0.1", port 26791
+[2026-12-16 07:26:01.990 CST] [42978] [6b21cc89.a7e2]: LOG:  listening on Unix socket "/tmp/pgrx-test-sockets-19-42706/.s.PGSQL.26791"
+[2026-12-16 07:26:01.996 CST] [42978] [6b21cc89.a7e2]: LOG:  database system is ready to accept connections
+[0m[39m
+
+Test Function Messages:
+[36m[2026-12-16 07:26:02.156 CST] [43012] [6b21cc8a.a804]: LOG:  execute s2: SELECT to_hex(trunc(EXTRACT(EPOCH FROM backend_start))::integer) || '.' || to_hex(pid) AS sid FROM pg_stat_activity WHERE pid = pg_backend_pid();
+[2026-12-16 07:26:02.157 CST] [43012] [6b21cc8a.a804]: LOG:  statement: START TRANSACTION
+[2026-12-16 07:26:02.157 CST] [43012] [6b21cc8a.a804]: LOG:  statement: SELECT "tests"."t_snap_conflict_message"();
+[2026-12-16 07:26:02.159 CST] [43012] [6b21cc8a.a804]: ERROR:  ERROR: yunbao: readings at "2026-01-01T18:14:58+08:00" and "2026-01-01T18:15:20+08:00" both snap to "2026-01-01T18:15:00+08:00" with different values (1 vs 2)
+[2026-12-16 07:26:02.159 CST] [43012] [6b21cc8a.a804]: STATEMENT:  SELECT "tests"."t_snap_conflict_message"();
+[2026-12-16 07:26:02.159 CST] [43012] [6b21cc8a.a804]: LOG:  statement: ROLLBACK
+[39m
+
+Client Error:
+[31m[1mERROR: yunbao: readings at "2026-01-01T18:14:58+08:00" and "2026-01-01T18:15:20+08:00" both snap to "2026-01-01T18:15:00+08:00" with different values (1 vs 2)[0m[39m
+postgres location: [37m[2mlib.rs:277[0m[39m
+rust location: [33m<unknown>[39m
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::pg_t_rollup_messages stdout ----
+
+thread 'tests::pg_t_rollup_messages' (42710) panicked at /home/bunko/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pgrx-tests-0.19.5/src/framework.rs:195:9:
+
+
+Postgres Messages:
+[37m[2m[2026-12-16 07:26:01.988 CST] [42978] [6b21cc89.a7e2]: LOG:  starting PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 14.4.1 20260724 (Red Hat 14.4.1-5), 64-bit
+[2026-12-16 07:26:01.988 CST] [42978] [6b21cc89.a7e2]: LOG:  listening on IPv6 address "::1", port 26791
+[2026-12-16 07:26:01.988 CST] [42978] [6b21cc89.a7e2]: LOG:  listening on IPv4 address "127.0.0.1", port 26791
+[2026-12-16 07:26:01.990 CST] [42978] [6b21cc89.a7e2]: LOG:  listening on Unix socket "/tmp/pgrx-test-sockets-19-42706/.s.PGSQL.26791"
+[2026-12-16 07:26:01.996 CST] [42978] [6b21cc89.a7e2]: LOG:  database system is ready to accept connections
+[0m[39m
+
+Test Function Messages:
+[36m[2026-12-16 07:26:02.162 CST] [43014] [6b21cc8a.a806]: LOG:  execute s6: SELECT to_hex(trunc(EXTRACT(EPOCH FROM backend_start))::integer) || '.' || to_hex(pid) AS sid FROM pg_stat_activity WHERE pid = pg_backend_pid();
+[2026-12-16 07:26:02.162 CST] [43014] [6b21cc8a.a806]: LOG:  statement: START TRANSACTION
+[2026-12-16 07:26:02.163 CST] [43014] [6b21cc8a.a806]: LOG:  statement: SELECT "tests"."t_rollup_messages"();
+[2026-12-16 07:26:02.168 CST] [43014] [6b21cc8a.a806]: ERROR:  ERROR: yunbao: counter states are not adjacent: bucket ["2026-01-01T09:00:00+08:00", "2026-01-01T10:00:00+08:00") is followed by bucket ["2026-01-01T11:00:00+08:00", "2026-01-01T12:00:00+08:00") (gap of 3600 s); use rollup(state, NULL, 'bridge') to count the usage inside the gap or rollup(state, NULL, 'skip') to leave it out
+[2026-12-16 07:26:02.168 CST] [43014] [6b21cc8a.a806]: STATEMENT:  SELECT "tests"."t_rollup_messages"();
+[2026-12-16 07:26:02.168 CST] [43014] [6b21cc8a.a806]: LOG:  statement: ROLLBACK
+[39m
+
+Client Error:
+[31m[1mERROR: yunbao: counter states are not adjacent: bucket ["2026-01-01T09:00:00+08:00", "2026-01-01T10:00:00+08:00") is followed by bucket ["2026-01-01T11:00:00+08:00", "2026-01-01T12:00:00+08:00") (gap of 3600 s); use rollup(state, NULL, 'bridge') to count the usage inside the gap or rollup(state, NULL, 'skip') to leave it out[0m[39m
+postgres location: [37m[2mlib.rs:260[0m[39m
+rust location: [33m<unknown>[39m
+
+
+
+
+failures:
+    tests::pg_t_rollup_messages
+    tests::pg_t_snap_conflict_message
+
+test result: FAILED. 9 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.35s
+
+error: test failed, to rerun pass `--lib`
+EXIT=1

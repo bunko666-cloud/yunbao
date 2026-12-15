@@ -3,9 +3,10 @@
 //! Model (DESIGN.md 8.6): A(t_0)=0, A(t_i)=A(t_{i-1})+step_i (same step rule as counter_agg:
 //! reset policy, ignore policy, epoch change = 0). U(t) = linear interpolation of A, clamped to
 //! A(t_0) before the first and A(t_n) after the last reading. usage(bucket) = U(end) - U(start).
+//! v0.3: snap (D11, DESIGN 15.7), epoch_change + unknown_seconds (D9, 15.5), on_gap (D10, 15.6).
 use crate::points::*;
 use pgrx::prelude::*;
-use pgrx::Internal;
+use pgrx::{pg_sys, Internal};
 use serde::{Deserialize, Serialize};
 
 #[allow(non_camel_case_types)]
@@ -16,6 +17,66 @@ pub struct counter_series_state {
     pub ts: Vec<i64>,
     pub vals: Vec<f64>,
     pub epochs: Vec<Option<i64>>,
+    /// D11 snap grid (us) and tolerance (us); null when the state was built without snapping.
+    #[serde(default)]
+    pub snap_us: Option<i64>,
+    #[serde(default)]
+    pub snap_tolerance_us: Option<i64>,
+    /// readings moved to a grid point / kept because they were outside the tolerance / merged as duplicates
+    #[serde(default)]
+    pub snapped: i64,
+    #[serde(default)]
+    pub snap_outliers: i64,
+    #[serde(default)]
+    pub snap_merged: i64,
+}
+
+pub struct SnapStats {
+    pub snapped: i64,
+    pub outliers: i64,
+    pub merged: i64,
+}
+
+/// Nearest grid point k*grid (grid origin = 2000-01-01 00:00 UTC); ties go to the earlier point.
+pub fn nearest(ts: i64, grid: i64) -> (i64, i64) {
+    let r = ts.rem_euclid(grid);
+    if r * 2 <= grid { (ts - r, r) } else { (ts - r + grid, grid - r) }
+}
+
+/// Snap readings within tolerance to the nearest grid point; dedupe equal values; ERROR on conflicts.
+pub fn apply_snap(pts: &[Pt], grid: i64, tol: i64) -> (Vec<Pt>, SnapStats) {
+    let mut st = SnapStats { snapped: 0, outliers: 0, merged: 0 };
+    let mut v: Vec<(Pt, i64)> = Vec::with_capacity(pts.len());
+    for p in pts {
+        let (g, dist) = nearest(p.ts, grid);
+        if dist <= tol {
+            if dist != 0 {
+                st.snapped += 1;
+            }
+            v.push((Pt { ts: g, ..*p }, p.ts));
+        } else {
+            st.outliers += 1;
+            v.push((*p, p.ts));
+        }
+    }
+    v.sort_by(|a, b| a.0.ts.cmp(&b.0.ts).then(a.1.cmp(&b.1)));
+    let mut out: Vec<(Pt, i64)> = Vec::with_capacity(v.len());
+    for (p, orig) in v {
+        if let Some((lp, lorig)) = out.last() {
+            if lp.ts == p.ts && *lorig != orig {
+                if lp.v == p.v && lp.epoch == p.epoch {
+                    st.merged += 1;
+                    continue;
+                }
+                error!(
+                    "yunbao: readings at {} and {} both snap to {} with different values ({} vs {})",
+                    ts_plain(*lorig), ts_plain(orig), ts_plain(p.ts), lp.v, p.v
+                );
+            }
+        }
+        out.push((p, orig));
+    }
+    (out.into_iter().map(|x| x.0).collect(), st)
 }
 
 #[pg_extern(immutable, parallel_safe)]
@@ -23,7 +84,14 @@ fn yb_counter_series_final(state: Option<Internal>) -> Option<counter_series_sta
     let st = state?;
     let s = unsafe { st.get::<PointsState>() }?;
     let policy = s.policy.unwrap_or(POLICY_RESET);
-    let sd = sort_dedup(&s.pts, true);
+    let (pts, stats) = match s.snap {
+        Some((g, t)) => {
+            let (p, x) = apply_snap(&s.pts, g, t);
+            (p, Some(x))
+        }
+        None => (s.pts.clone(), None),
+    };
+    let sd = sort_dedup(&pts, true);
     if sd.pts.is_empty() {
         return None;
     }
@@ -38,10 +106,55 @@ fn yb_counter_series_final(state: Option<Internal>) -> Option<counter_series_sta
         ts: sd.pts.iter().map(|p| p.ts).collect(),
         vals: sd.pts.iter().map(|p| p.v).collect(),
         epochs: sd.pts.iter().map(|p| p.epoch).collect(),
+        snap_us: s.snap.map(|x| x.0),
+        snap_tolerance_us: s.snap.map(|x| x.1),
+        snapped: stats.as_ref().map_or(0, |x| x.snapped),
+        snap_outliers: stats.as_ref().map_or(0, |x| x.outliers),
+        snap_merged: stats.as_ref().map_or(0, |x| x.merged),
     })
 }
 
-fn validate(s: &counter_series_state) -> u8 {
+/// counter_series_agg(ts, value, policy, epoch, snap, snap_tolerance) (D11).
+#[pg_extern(immutable, parallel_safe)]
+#[allow(clippy::too_many_arguments)]
+fn yb_counter_series_trans_snap(
+    state: Option<Internal>,
+    ts: Option<TimestampWithTimeZone>,
+    value: Option<f64>,
+    policy: Option<&str>,
+    epoch: Option<i64>,
+    snap: Option<Interval>,
+    snap_tolerance: Option<Interval>,
+    fcinfo: pg_sys::FunctionCallInfo,
+) -> Internal {
+    let pol = Some(policy.map(parse_policy).unwrap_or(POLICY_RESET));
+    let sn = match (snap, snap_tolerance) {
+        (None, None) => None,
+        (Some(g), Some(t)) => {
+            let g = interval_us(&g, "snap");
+            if g <= 0 {
+                error!("yunbao: snap must be > 0");
+            }
+            let t = interval_us(&t, "snap_tolerance");
+            if t < 0 {
+                error!("yunbao: snap_tolerance must be >= 0");
+            }
+            Some((g, t))
+        }
+        _ => error!("yunbao: snap and snap_tolerance must be given together (both NULL = no snapping)"),
+    };
+    let ex = Extra { snap: sn, ..Extra::default() };
+    unsafe { push_ex(state, fcinfo, "counter_series_agg", ts, value, epoch, pol, None, None, ex) }
+}
+
+/// Number of readings that were outside snap_tolerance and kept their own time (D11).
+#[pg_extern(immutable, parallel_safe)]
+fn snap_outliers(s: counter_series_state) -> i64 {
+    validate(&s);
+    s.snap_outliers
+}
+
+pub fn validate(s: &counter_series_state) -> u8 {
     if s.v != 1 {
         error!("yunbao: unsupported counter_series_state version {}", s.v);
     }
@@ -93,10 +206,28 @@ pub struct BucketOut {
     pub usage: Option<f64>,
     pub readings: i64,
     pub max_span_s: Option<f64>,
+    pub unknown_s: Option<f64>,
     pub status: &'static str,
 }
 
-pub fn eval_bucket(ts: &[i64], a: &[f64], start: i64, end: i64, max_gap: Option<i64>) -> BucketOut {
+pub const ON_GAP_INTERPOLATE: u8 = 1;
+pub const ON_GAP_NULL: u8 = 2;
+
+pub fn parse_on_gap(s: Option<&str>, max_gap: Option<i64>) -> u8 {
+    let m = match s.map(|x| x.trim().to_ascii_lowercase()) {
+        None => ON_GAP_INTERPOLATE,
+        Some(x) if x == "interpolate" => ON_GAP_INTERPOLATE,
+        Some(x) if x == "null" => ON_GAP_NULL,
+        Some(x) => error!("yunbao: unknown on_gap \"{x}\" (expected 'interpolate' or 'null')"),
+    };
+    if m == ON_GAP_NULL && max_gap.is_none() {
+        error!("yunbao: on_gap => 'null' requires max_gap (without a threshold there is no gap)");
+    }
+    m
+}
+
+/// Status priority (DESIGN 15.5): no_data > epoch_change > gap > partial > ok.
+pub fn eval_bucket(ts: &[i64], a: &[f64], epochs: &[Option<i64>], start: i64, end: i64, max_gap: Option<i64>, on_gap: u8) -> BucketOut {
     if end <= start {
         error!("yunbao: bucket end must be after bucket start ({} .. {})", ts_text(start), ts_text(end));
     }
@@ -106,27 +237,41 @@ pub fn eval_bucket(ts: &[i64], a: &[f64], start: i64, end: i64, max_gap: Option<
     let readings = (hi - lo) as i64;
     if end <= ts[0] || start >= ts[n - 1] {
         // entirely outside the data range (a bucket starting exactly at the last reading is outside too)
-        return BucketOut { start, end, usage: None, readings, max_span_s: None, status: "no_data" };
+        return BucketOut { start, end, usage: None, readings, max_span_s: None, unknown_s: None, status: "no_data" };
     }
-    let usage = u_at(ts, a, end) - u_at(ts, a, start);
+    let mut usage = Some(u_at(ts, a, end) - u_at(ts, a, start));
     // reading pairs (i-1, i) that overlap the open bucket (start, end)
     let i_lo = ts.partition_point(|&x| x <= start).max(1);
     let i_hi = ts.partition_point(|&x| x < end).min(n - 1);
     let mut span: i64 = 0;
+    let mut unknown: i64 = 0;
     let mut i = i_lo;
     while i <= i_hi {
         span = span.max(ts[i] - ts[i - 1]);
+        if epochs[i] != epochs[i - 1] {
+            let ov = ts[i].min(end) - ts[i - 1].max(start);
+            if ov > 0 {
+                unknown += ov;
+            }
+        }
         i += 1;
     }
+    let crosses_gap = max_gap.is_some_and(|g| span > g);
     let partial = start < ts[0] || end > ts[n - 1];
-    let status = if partial {
-        "partial"
-    } else if max_gap.is_some_and(|g| span > g) {
+    let has_epoch_step = (i_lo..=i_hi).any(|k| k >= 1 && k < n && epochs[k] != epochs[k - 1]);
+    let status = if has_epoch_step {
+        "epoch_change"
+    } else if crosses_gap {
         "gap"
+    } else if partial {
+        "partial"
     } else {
         "ok"
     };
-    BucketOut { start, end, usage: Some(usage), readings, max_span_s: Some(span as f64 / 1e6), status }
+    if crosses_gap && on_gap == ON_GAP_NULL {
+        usage = None;
+    }
+    BucketOut { start, end, usage, readings, max_span_s: Some(span as f64 / 1e6), unknown_s: Some(unknown as f64 / 1e6), status }
 }
 
 fn gap_us(max_gap: Option<Interval>) -> Option<i64> {
@@ -139,9 +284,9 @@ fn gap_us(max_gap: Option<Interval>) -> Option<i64> {
     })
 }
 
-type GridRow = (TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, i64, Option<f64>, String);
+type GridRow = (TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, i64, Option<f64>, Option<f64>, String);
 
-fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampWithTimeZone, width: &Interval, max_gap: Option<Interval>) -> Vec<BucketOut> {
+fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampWithTimeZone, width: &Interval, max_gap: Option<Interval>, on_gap: Option<&str>) -> Vec<BucketOut> {
     let policy = validate(s);
     let w = interval_us(width, "width");
     if w <= 0 {
@@ -152,6 +297,7 @@ fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampW
         error!("yunbao: bucket grid would exceed 10,000,000 buckets");
     }
     let g = gap_us(max_gap);
+    let og = parse_on_gap(on_gap, g);
     let a = cumulative(&s.vals, &s.epochs, policy);
     let mut out = Vec::new();
     let mut t = a0;
@@ -160,7 +306,7 @@ fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampW
             Some(e) => e,
             None => break,
         };
-        out.push(eval_bucket(&s.ts, &a, t, e, g));
+        out.push(eval_bucket(&s.ts, &a, &s.epochs, t, e, g, og));
         t = e;
     }
     out
@@ -174,6 +320,7 @@ fn bucket_usage(
     stop: TimestampWithTimeZone,
     width: Interval,
     max_gap: default!(Option<Interval>, "NULL"),
+    on_gap: default!(Option<&str>, "'interpolate'"),
 ) -> TableIterator<
     'static,
     (
@@ -182,12 +329,13 @@ fn bucket_usage(
         name!(usage, Option<f64>),
         name!(readings, i64),
         name!(max_span_seconds, Option<f64>),
+        name!(unknown_seconds, Option<f64>),
         name!(status, String),
     ),
 > {
-    let rows: Vec<GridRow> = grid(&s, start, stop, &width, max_gap)
+    let rows: Vec<GridRow> = grid(&s, start, stop, &width, max_gap, on_gap)
         .into_iter()
-        .map(|b| (us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.status.to_string()))
+        .map(|b| (us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.unknown_s, b.status.to_string()))
         .collect();
     TableIterator::new(rows)
 }
@@ -200,6 +348,7 @@ fn bucket_demand(
     stop: TimestampWithTimeZone,
     width: default!(Interval, "'15 minutes'"),
     max_gap: default!(Option<Interval>, "NULL"),
+    on_gap: default!(Option<&str>, "'interpolate'"),
 ) -> TableIterator<
     'static,
     (
@@ -210,20 +359,21 @@ fn bucket_demand(
     ),
 > {
     let hours = interval_us(&width, "width") as f64 / 3_600_000_000.0;
-    let rows: Vec<(TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, String)> = grid(&s, start, stop, &width, max_gap)
+    let rows: Vec<(TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, String)> = grid(&s, start, stop, &width, max_gap, on_gap)
         .into_iter()
         .map(|b| (us_ts(b.start), us_ts(b.end), b.usage.map(|u| u / hours), b.status.to_string()))
         .collect();
     TableIterator::new(rows)
 }
 
-/// Core for arbitrary buckets (wrapped by the SQL function bucket_usage(state, tstzrange[], interval)).
+/// Core for arbitrary buckets (wrapped by the SQL function bucket_usage(state, tstzrange[], interval, text)).
 #[pg_extern(immutable, parallel_safe)]
 fn yb_bucket_usage_arrays(
     s: counter_series_state,
     starts: Vec<Option<TimestampWithTimeZone>>,
     ends: Vec<Option<TimestampWithTimeZone>>,
     max_gap: Option<Interval>,
+    on_gap: Option<&str>,
 ) -> TableIterator<
     'static,
     (
@@ -233,6 +383,7 @@ fn yb_bucket_usage_arrays(
         name!(usage, Option<f64>),
         name!(readings, i64),
         name!(max_span_seconds, Option<f64>),
+        name!(unknown_seconds, Option<f64>),
         name!(status, String),
     ),
 > {
@@ -241,14 +392,15 @@ fn yb_bucket_usage_arrays(
         error!("yunbao: starts and ends must have the same length");
     }
     let g = gap_us(max_gap);
+    let og = parse_on_gap(on_gap, g);
     let a = cumulative(&s.vals, &s.epochs, policy);
     let mut rows = Vec::with_capacity(starts.len());
     for (k, (st, en)) in starts.into_iter().zip(ends).enumerate() {
         let (Some(st), Some(en)) = (st, en) else {
             error!("yunbao: bucket {} has a NULL or infinite bound (ranges must be finite and non-empty)", k + 1);
         };
-        let b = eval_bucket(&s.ts, &a, ts_us(st), ts_us(en), g);
-        rows.push(((k + 1) as i32, us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.status.to_string()));
+        let b = eval_bucket(&s.ts, &a, &s.epochs, ts_us(st), ts_us(en), g, og);
+        rows.push(((k + 1) as i32, us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.unknown_s, b.status.to_string()));
     }
     TableIterator::new(rows)
 }

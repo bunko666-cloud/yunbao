@@ -1,13 +1,15 @@
 //! counter_agg: cumulative counters with a selectable reset policy and optional epoch
-//! (meter serial / segment) for replacement-aware accounting. See DESIGN.md 8.1.
+//! (meter serial / segment) for replacement-aware accounting. See DESIGN.md 8.1, 15.3, 15.4.
 use crate::points::*;
+use pgrx::datum::Range;
 use pgrx::prelude::*;
 use pgrx::{pg_sys, Internal, PgMemoryContexts};
 use serde::{Deserialize, Serialize};
 
-pub const STATE_VERSION: u32 = 1;
+/// v0.3: version 2 adds bucket_start / bucket_end / skipped_gaps. Version 1 is still readable.
+pub const STATE_VERSION: u32 = 2;
 
-/// Public, versioned counter summary. Text form is JSON (see DESIGN.md section 9).
+/// Public, versioned counter summary. Text form is JSON (see DESIGN.md section 9 and 15.4).
 #[allow(non_camel_case_types)]
 #[derive(PostgresType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct counter_state {
@@ -23,6 +25,12 @@ pub struct counter_state {
     pub delta: f64,
     pub drops: i64,
     pub epoch_changes: i64,
+    #[serde(default)]
+    pub bucket_start: Option<i64>,
+    #[serde(default)]
+    pub bucket_end: Option<i64>,
+    #[serde(default)]
+    pub skipped_gaps: i64,
 }
 
 /// One step between consecutive points (also used between rolled-up states).
@@ -42,7 +50,7 @@ fn step(cs: &mut counter_state, policy: u8, pv: f64, pe: Option<i64>, cv: f64, c
     }
 }
 
-pub fn summarize(pts: &[Pt], policy: u8) -> Option<counter_state> {
+pub fn summarize(pts: &[Pt], policy: u8, bucket: Option<(i64, i64)>) -> Option<counter_state> {
     let s = sort_dedup(pts, true);
     let p = &s.pts;
     if p.is_empty() {
@@ -54,6 +62,15 @@ pub fn summarize(pts: &[Pt], policy: u8) -> Option<counter_state> {
         }
     }
     let (f, l) = (p[0], p[p.len() - 1]);
+    if let Some((bs, be)) = bucket {
+        if f.ts < bs || l.ts > be {
+            let bad = if f.ts < bs { f.ts } else { l.ts };
+            error!(
+                "yunbao: reading at {} is outside its bucket [{}, {}) (readings must satisfy bucket_start <= ts <= bucket_end)",
+                ts_plain(bad), ts_plain(bs), ts_plain(be)
+            );
+        }
+    }
     let mut cs = counter_state {
         v: STATE_VERSION,
         policy: policy_name(policy).to_string(),
@@ -67,6 +84,9 @@ pub fn summarize(pts: &[Pt], policy: u8) -> Option<counter_state> {
         delta: 0.0,
         drops: 0,
         epoch_changes: 0,
+        bucket_start: bucket.map(|b| b.0),
+        bucket_end: bucket.map(|b| b.1),
+        skipped_gaps: 0,
     };
     for w in p.windows(2) {
         step(&mut cs, policy, w[0].v, w[0].epoch, w[1].v, w[1].epoch);
@@ -99,27 +119,85 @@ fn yb_counter_trans_pe(
     unsafe { push(state, fcinfo, "counter_agg", ts, value, epoch, pol, None, None) }
 }
 
+/// counter_agg(ts, value, policy, epoch, bucket tstzrange) (D6).
+#[pg_extern(immutable, parallel_safe)]
+fn yb_counter_trans_peb(
+    state: Option<Internal>,
+    ts: Option<TimestampWithTimeZone>,
+    value: Option<f64>,
+    policy: Option<&str>,
+    epoch: Option<i64>,
+    bucket: Option<Range<TimestampWithTimeZone>>,
+    fcinfo: pg_sys::FunctionCallInfo,
+) -> Internal {
+    let pol = Some(policy.map(parse_policy).unwrap_or(POLICY_RESET));
+    let ex = Extra { bucket: bucket.as_ref().map(|r| bucket_bounds(r, "bucket")), ..Extra::default() };
+    unsafe { push_ex(state, fcinfo, "counter_agg", ts, value, epoch, pol, None, None, ex) }
+}
+
 #[pg_extern(immutable, parallel_safe)]
 fn yb_counter_final(state: Option<Internal>) -> Option<counter_state> {
     let st = state?;
     let s = unsafe { st.get::<PointsState>() }?;
-    summarize(&s.pts, s.policy.unwrap_or(POLICY_RESET))
+    summarize(&s.pts, s.policy.unwrap_or(POLICY_RESET), s.bucket)
 }
 
 // ---- rollup -----------------------------------------------------------------
+pub const OVERLAP_ERROR: u8 = 1;
+pub const OVERLAP_SKIP_IDENTICAL: u8 = 2;
+pub const GAP_ERROR: u8 = 1;
+pub const GAP_BRIDGE: u8 = 2;
+pub const GAP_SKIP: u8 = 3;
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct RollupState {
     items: Vec<counter_state>,
+    #[serde(default)]
+    on_overlap: Option<u8>,
+    #[serde(default)]
+    gap: Option<u8>,
 }
 
-fn validate(cs: &counter_state) -> u8 {
-    if cs.v != STATE_VERSION {
-        error!("yunbao: unsupported counter_state version {} (this build reads version {})", cs.v, STATE_VERSION);
+pub fn parse_on_overlap(s: Option<&str>) -> u8 {
+    match s.map(|x| x.trim().to_ascii_lowercase()) {
+        None => OVERLAP_ERROR,
+        Some(x) if x == "error" => OVERLAP_ERROR,
+        Some(x) if x == "skip_identical" => OVERLAP_SKIP_IDENTICAL,
+        Some(x) => error!("yunbao: unknown on_overlap \"{x}\" (expected 'error' or 'skip_identical')"),
+    }
+}
+
+pub fn parse_gap(s: Option<&str>) -> u8 {
+    match s.map(|x| x.trim().to_ascii_lowercase()) {
+        None => GAP_ERROR,
+        Some(x) if x == "error" => GAP_ERROR,
+        Some(x) if x == "bridge" => GAP_BRIDGE,
+        Some(x) if x == "skip" => GAP_SKIP,
+        Some(x) => error!("yunbao: unknown gap mode \"{x}\" (expected 'error', 'bridge' or 'skip')"),
+    }
+}
+
+pub fn validate(cs: &counter_state) -> u8 {
+    if cs.v != 1 && cs.v != STATE_VERSION {
+        error!("yunbao: unsupported counter_state version {} (this build reads versions 1 and {})", cs.v, STATE_VERSION);
     }
     if cs.n < 1 || cs.first_ts > cs.last_ts {
         error!("yunbao: invalid counter_state (n={}, first_ts > last_ts?)", cs.n);
     }
+    match (cs.bucket_start, cs.bucket_end) {
+        (None, None) => {}
+        (Some(a), Some(b)) if a < b && a <= cs.first_ts && cs.last_ts <= b => {}
+        _ => error!("yunbao: invalid counter_state bucket (need bucket_start < bucket_end and readings inside)"),
+    }
     parse_policy(&cs.policy)
+}
+
+/// Human-readable description of one state for error messages.
+fn describe(cs: &counter_state) -> String {
+    match (cs.bucket_start, cs.bucket_end) {
+        (Some(a), Some(b)) => format!("readings [{}, {}] in bucket [{}, {})", ts_plain(cs.first_ts), ts_plain(cs.last_ts), ts_plain(a), ts_plain(b)),
+        _ => format!("readings [{}, {}]", ts_plain(cs.first_ts), ts_plain(cs.last_ts)),
+    }
 }
 
 #[pg_extern(immutable, parallel_safe)]
@@ -128,15 +206,42 @@ fn yb_counter_rollup_trans(
     cs: Option<counter_state>,
     fcinfo: pg_sys::FunctionCallInfo,
 ) -> Internal {
-    unsafe {
-        let ctx = agg_context(fcinfo, "rollup");
-        let mut st = state.unwrap_or_default();
-        let Some(cs) = cs else { return st };
-        validate(&cs);
-        let mut mc = PgMemoryContexts::For(ctx);
-        mc.switch_to(|_| st.get_or_insert_default::<RollupState>().items.push(cs));
-        st
-    }
+    unsafe { rollup_push(state, cs, None, None, fcinfo) }
+}
+
+/// rollup(counter_state, on_overlap text, gap text) (D5, D6).
+#[pg_extern(immutable, parallel_safe)]
+fn yb_counter_rollup_trans2(
+    state: Option<Internal>,
+    cs: Option<counter_state>,
+    on_overlap: Option<&str>,
+    gap: Option<&str>,
+    fcinfo: pg_sys::FunctionCallInfo,
+) -> Internal {
+    let o = Some(parse_on_overlap(on_overlap));
+    let g = Some(parse_gap(gap));
+    unsafe { rollup_push(state, cs, o, g, fcinfo) }
+}
+
+unsafe fn rollup_push(
+    state: Option<Internal>,
+    cs: Option<counter_state>,
+    o: Option<u8>,
+    g: Option<u8>,
+    fcinfo: pg_sys::FunctionCallInfo,
+) -> Internal {
+    let ctx = agg_context(fcinfo, "rollup");
+    let mut st = state.unwrap_or_default();
+    let Some(cs) = cs else { return st };
+    validate(&cs);
+    let mut mc = PgMemoryContexts::For(ctx);
+    mc.switch_to(|_| {
+        let s = st.get_or_insert_default::<RollupState>();
+        set_once(&mut s.on_overlap, o, "on_overlap");
+        set_once(&mut s.gap, g, "gap");
+        s.items.push(cs)
+    });
+    st
 }
 
 #[pg_extern(immutable, parallel_safe)]
@@ -152,6 +257,8 @@ fn yb_counter_rollup_combine(a: Option<Internal>, b: Option<Internal>, fcinfo: p
         let mut mc = PgMemoryContexts::For(ctx);
         mc.switch_to(|_| {
             if let Some(s) = a.get_mut::<RollupState>() {
+                set_once(&mut s.on_overlap, bs.on_overlap, "on_overlap");
+                set_once(&mut s.gap, bs.gap, "gap");
                 s.items.extend(bs.items.iter().cloned());
                 return;
             }
@@ -173,24 +280,57 @@ fn yb_counter_rollup_deserial(bytes: &[u8], _dummy: Internal) -> Internal {
     Internal::new(s)
 }
 
-pub fn fold(items: &[counter_state]) -> Option<counter_state> {
+/// Join states in time order. See DESIGN.md 8.1 (step rule), 15.3 (overlap), 15.4 (bucket ranges, gap modes).
+pub fn fold(items: &[counter_state], on_overlap: u8, gap: u8) -> Option<counter_state> {
     let mut v = items.to_vec();
-    v.sort_by(|a, b| a.first_ts.cmp(&b.first_ts).then(a.last_ts.cmp(&b.last_ts)));
+    v.sort_by(|a, b| {
+        a.bucket_start
+            .unwrap_or(a.first_ts)
+            .cmp(&b.bucket_start.unwrap_or(b.first_ts))
+            .then(a.first_ts.cmp(&b.first_ts))
+            .then(a.last_ts.cmp(&b.last_ts))
+    });
     let mut it = v.into_iter();
-    let mut acc = it.next()?;
-    let policy = validate(&acc);
+    let first = it.next()?;
+    let policy = validate(&first);
+    let mut acc = first.clone();
+    acc.v = STATE_VERSION;
+    let mut prev = first;
+    let mut all_ranges = acc.bucket_start.is_some();
     for b in it {
         validate(&b);
         if b.policy != acc.policy {
             error!("yunbao: cannot roll up counter states with different policies ({} vs {})", acc.policy, b.policy);
         }
-        if acc.last_ts > b.first_ts {
+        if on_overlap == OVERLAP_SKIP_IDENTICAL && b == prev {
+            continue; // exact duplicate (e.g. a batch rerun inserted the same state again)
+        }
+        let both = matches!((prev.bucket_end, b.bucket_start), (Some(_), Some(_)));
+        let bucket_overlap = both && b.bucket_start.unwrap() < prev.bucket_end.unwrap();
+        if acc.last_ts > b.first_ts || bucket_overlap {
+            let hint = if on_overlap == OVERLAP_SKIP_IDENTICAL {
+                "only exact duplicates are skipped; partial overlaps cannot be de-duplicated from compact states (use counter_series_agg + bucket_usage)"
+            } else {
+                "use rollup(state, 'skip_identical', NULL) if these are exact duplicates"
+            };
             error!(
-                "yunbao: overlapping counter states cannot be rolled up (one ends at {}, the next starts at {})",
-                ts_text(acc.last_ts), ts_text(b.first_ts)
+                "yunbao: overlapping counter states cannot be rolled up: {} and {}; {}",
+                describe(&prev), describe(&b), hint
             );
         }
-        if acc.last_ts == b.first_ts {
+        let not_adjacent = both && prev.bucket_end.unwrap() < b.bucket_start.unwrap();
+        if not_adjacent && gap == GAP_ERROR {
+            let (pe, bs) = (prev.bucket_end.unwrap(), b.bucket_start.unwrap());
+            error!(
+                "yunbao: counter states are not adjacent: bucket [{}, {}) is followed by bucket [{}, {}) (gap of {} s); use rollup(state, NULL, 'bridge') to count the usage inside the gap or rollup(state, NULL, 'skip') to leave it out",
+                ts_plain(prev.bucket_start.unwrap()), ts_plain(pe), ts_plain(bs), ts_plain(b.bucket_end.unwrap()),
+                (bs - pe) as f64 / 1e6
+            );
+        }
+        if not_adjacent && gap == GAP_SKIP {
+            acc.n += b.n;
+            acc.skipped_gaps += 1;
+        } else if acc.last_ts == b.first_ts {
             if acc.last_val == b.first_val && acc.last_epoch == b.first_epoch {
                 acc.n += b.n - 1;
             } else {
@@ -204,9 +344,19 @@ pub fn fold(items: &[counter_state]) -> Option<counter_state> {
         acc.delta += b.delta;
         acc.drops += b.drops;
         acc.epoch_changes += b.epoch_changes;
+        acc.skipped_gaps += b.skipped_gaps;
         acc.last_ts = b.last_ts;
         acc.last_val = b.last_val;
         acc.last_epoch = b.last_epoch;
+        all_ranges = all_ranges && b.bucket_start.is_some();
+        if all_ranges {
+            acc.bucket_start = Some(acc.bucket_start.unwrap().min(b.bucket_start.unwrap()));
+            acc.bucket_end = Some(acc.bucket_end.unwrap().max(b.bucket_end.unwrap()));
+        } else {
+            acc.bucket_start = None;
+            acc.bucket_end = None;
+        }
+        prev = b;
     }
     Some(acc)
 }
@@ -215,7 +365,7 @@ pub fn fold(items: &[counter_state]) -> Option<counter_state> {
 fn yb_counter_rollup_final(state: Option<Internal>) -> Option<counter_state> {
     let st = state?;
     let s = unsafe { st.get::<RollupState>() }?;
-    fold(&s.items)
+    fold(&s.items, s.on_overlap.unwrap_or(OVERLAP_ERROR), s.gap.unwrap_or(GAP_ERROR))
 }
 
 // ---- accessors --------------------------------------------------------------
@@ -248,3 +398,15 @@ fn first_val(cs: counter_state) -> f64 { cs.first_val }
 fn last_val(cs: counter_state) -> f64 { cs.last_val }
 #[pg_extern(immutable, parallel_safe)]
 fn counter_policy(cs: counter_state) -> String { cs.policy }
+/// Bucket range [bucket_start, bucket_end) of a v2 state; NULL when the state has none (D6).
+#[pg_extern(immutable, parallel_safe)]
+fn bucket_range(cs: counter_state) -> Option<Range<TimestampWithTimeZone>> {
+    validate(&cs);
+    match (cs.bucket_start, cs.bucket_end) {
+        (Some(a), Some(b)) => Some(Range::new(pgrx::datum::RangeBound::Inclusive(us_ts(a)), pgrx::datum::RangeBound::Exclusive(us_ts(b)))),
+        _ => None,
+    }
+}
+/// Number of non-adjacent gaps left out by rollup(..., 'skip') (D6).
+#[pg_extern(immutable, parallel_safe)]
+fn skipped_gaps(cs: counter_state) -> i64 { cs.skipped_gaps }

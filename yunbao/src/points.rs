@@ -6,7 +6,7 @@ use pgrx::{pg_sys, Internal, PgMemoryContexts};
 
 pub const POLICY_RESET: u8 = 1;
 pub const POLICY_IGNORE: u8 = 2;
-const SER_VERSION: u8 = 1;
+const SER_VERSION: u8 = 2; // v0.3: + spike_mode, snap, bucket
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pt {
@@ -21,6 +21,38 @@ pub struct PointsState {
     pub policy: Option<u8>,
     pub gap_us: Option<i64>,
     pub thr: Option<f64>,
+    /// quality_agg spike_mode (D4): 1 = delta, 2 = rate
+    pub mode: Option<u8>,
+    /// counter_series_agg snap (D11): (grid us, tolerance us)
+    pub snap: Option<(i64, i64)>,
+    /// counter_agg bucket range (D6): [start, end) in us
+    pub bucket: Option<(i64, i64)>,
+}
+
+/// Group-constant options added in v0.3 (all optional).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Extra {
+    pub mode: Option<u8>,
+    pub snap: Option<(i64, i64)>,
+    pub bucket: Option<(i64, i64)>,
+}
+
+/// [start, end) bounds of a finite, non-empty, lower-inclusive / upper-exclusive tstzrange.
+pub fn bucket_bounds(r: &pgrx::datum::Range<TimestampWithTimeZone>, what: &str) -> (i64, i64) {
+    use pgrx::datum::RangeBound;
+    let Some((lo, hi)) = r.as_ref() else {
+        error!("yunbao: {what} must be a finite, non-empty range [start, end)");
+    };
+    match (lo, hi) {
+        (RangeBound::Inclusive(a), RangeBound::Exclusive(b)) => {
+            let (a, b) = (ts_us(*a), ts_us(*b));
+            if b <= a {
+                error!("yunbao: {what} must be a finite, non-empty range [start, end)");
+            }
+            (a, b)
+        }
+        _ => error!("yunbao: {what} must be a finite, non-empty range [start, end) (lower bound inclusive, upper bound exclusive)"),
+    }
 }
 
 pub unsafe fn agg_context(fcinfo: pg_sys::FunctionCallInfo, who: &str) -> pg_sys::MemoryContext {
@@ -56,6 +88,11 @@ pub fn us_ts(us: i64) -> TimestampWithTimeZone {
 
 pub fn ts_text(us: i64) -> String {
     serde_json::to_string(&us_ts(us)).unwrap_or_else(|_| us.to_string())
+}
+
+/// Timestamp text without JSON quotes (for v0.3 error messages).
+pub fn ts_plain(us: i64) -> String {
+    ts_text(us).trim_matches('"').to_string()
 }
 
 pub fn check_val(v: f64) -> f64 {
@@ -97,6 +134,22 @@ pub unsafe fn push(
     gap_us: Option<i64>,
     thr: Option<f64>,
 ) -> Internal {
+    push_ex(state, fcinfo, who, ts, v, epoch, policy, gap_us, thr, Extra::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn push_ex(
+    state: Option<Internal>,
+    fcinfo: pg_sys::FunctionCallInfo,
+    who: &str,
+    ts: Option<TimestampWithTimeZone>,
+    v: Option<f64>,
+    epoch: Option<i64>,
+    policy: Option<u8>,
+    gap_us: Option<i64>,
+    thr: Option<f64>,
+    ex: Extra,
+) -> Internal {
     let ctx = agg_context(fcinfo, who);
     let mut st = state.unwrap_or_default();
     let (ts, v) = match (ts, v) {
@@ -109,6 +162,9 @@ pub unsafe fn push(
         set_once(&mut s.policy, policy, "policy");
         set_once(&mut s.gap_us, gap_us, "max_gap");
         set_once(&mut s.thr, thr, "spike_threshold");
+        set_once(&mut s.mode, ex.mode, "spike_mode");
+        set_once(&mut s.snap, ex.snap, "snap / snap_tolerance");
+        set_once(&mut s.bucket, ex.bucket, "bucket");
         s.pts.push(Pt { ts, v, epoch });
     });
     st
@@ -140,6 +196,9 @@ fn yb_points_combine(a: Option<Internal>, b: Option<Internal>, fcinfo: pg_sys::F
                 set_once(&mut s.policy, bs.policy, "policy");
                 set_once(&mut s.gap_us, bs.gap_us, "max_gap");
                 set_once(&mut s.thr, bs.thr, "spike_threshold");
+                set_once(&mut s.mode, bs.mode, "spike_mode");
+                set_once(&mut s.snap, bs.snap, "snap / snap_tolerance");
+                set_once(&mut s.bucket, bs.bucket, "bucket");
                 s.pts.extend_from_slice(&bs.pts);
                 return;
             }
@@ -157,6 +216,15 @@ pub fn encode(s: &PointsState) -> Vec<u8> {
     o.extend(s.gap_us.unwrap_or(0).to_le_bytes());
     o.push(s.thr.is_some() as u8);
     o.extend(s.thr.unwrap_or(0.0).to_le_bytes());
+    o.push(s.mode.unwrap_or(0));
+    o.push(s.snap.is_some() as u8);
+    let (g, t) = s.snap.unwrap_or((0, 0));
+    o.extend(g.to_le_bytes());
+    o.extend(t.to_le_bytes());
+    o.push(s.bucket.is_some() as u8);
+    let (bs, be) = s.bucket.unwrap_or((0, 0));
+    o.extend(bs.to_le_bytes());
+    o.extend(be.to_le_bytes());
     o.extend((s.pts.len() as u64).to_le_bytes());
     for p in &s.pts {
         o.extend(p.ts.to_le_bytes());
@@ -197,6 +265,11 @@ pub fn decode(b: &[u8]) -> PointsState {
     let gap = c.i64();
     let has_thr = c.u8() == 1;
     let thr = c.f64();
+    let mode = c.u8();
+    let has_snap = c.u8() == 1;
+    let (sg, st) = (c.i64(), c.i64());
+    let has_bucket = c.u8() == 1;
+    let (bs, be) = (c.i64(), c.i64());
     let n = c.u64() as usize;
     if n.checked_mul(25).map_or(true, |need| need > b.len()) {
         error!("yunbao: corrupt serialized state (bad length)");
@@ -214,6 +287,9 @@ pub fn decode(b: &[u8]) -> PointsState {
         policy: if pol == 0 { None } else { Some(pol) },
         gap_us: if has_gap { Some(gap) } else { None },
         thr: if has_thr { Some(thr) } else { None },
+        mode: if mode == 0 { None } else { Some(mode) },
+        snap: if has_snap { Some((sg, st)) } else { None },
+        bucket: if has_bucket { Some((bs, be)) } else { None },
     }
 }
 
