@@ -17,3 +17,4 @@
 11. 02:53 第一次 sql/20 因為 lib.rs 的 $$ 被我的編輯程式改成 $ 而失敗，整筆交易 ROLLBACK（沒有留下任何變更），輸出留在 tmp/20_v1_dollar_quote_bug.out；修正後重建並重新安裝 .so
 12. 02:55 yunbao01：DROP TABLE t.daily_state（我自己的測試表）；DROP EXTENSION yunbao + CREATE EXTENSION yunbao VERSION '0.2.0'（還沒發佈，所以沒有寫升級腳本）；新增 m.zero_iv、m.h()、m.truth_kw15（576,000 列，產生器真值）、m.rd（讀數＋名目時間）、m.mclass | 只在 yunbao01 | dropdb yunbao01
 13. 06:50 D1 已決：新增 LICENSE（PostgreSQL License 全文，版權人 bunko666-cloud）；DESIGN.md 第 28、159 行改成已決；Cargo.toml 原本就是 license = "PostgreSQL"，不用改 | 舊：無 LICENSE | 新：LICENSE | 還原：git revert 這個 commit
+14. 06:52 D2 已決：維持 schema yunbao、不加前綴；DESIGN.md 第 160 行改成已決；程式不用改 | 還原：git revert

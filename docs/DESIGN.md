@@ -157,7 +157,7 @@ yunbao.quality_agg(ts timestamptz, value float8, max_gap interval, spike_thresho
 
 ## 11. 待謙哥決定
 - D1 授權：**已決（2026-12-16 06:48）PostgreSQL License**。LICENSE 檔在專案根目錄，Cargo.toml license = "PostgreSQL"。
-- D2 命名：函式不加前綴放 schema yunbao（目前做法），或加 yb_ 前綴放 public（好處：不用 search_path；壞處：名稱長）。
+- D2 命名：**已決（2026-12-16 06:50）schema yunbao，函式不加前綴**（不和 PG 內建或 Toolkit 撞名；可用 search_path 或 yunbao. 限定名呼叫）。
 - D3 counter_state 的時間欄位：現在是 int8 微秒（精簡、無時區問題）；要不要改成 ISO 字串（好讀、較大）。
 - D4 spike／dip 規則只看相鄰點差值；要不要加上「相對比例」或「時間窗」版本。
 - D5 rollup 遇到重疊直接 ERROR；要不要提供「容忍重疊、以時間為準去重」的變體。（D6、D7 見第 13 節）
