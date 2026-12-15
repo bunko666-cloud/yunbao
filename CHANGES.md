@@ -21,3 +21,4 @@
 15. 06:56 D3 已決：狀態時間維持 int8 微秒；DESIGN.md 第 161 行改成已決；程式不用改 | 還原：git revert
 16. 06:58 D4 已決：quality_agg 預設不變，新增 spike_mode 'delta'|'rate'（待實作）；DESIGN.md 第 162 行改成已決 | 還原：git revert
 17. 07:00 D5 已決：rollup 預設 ERROR＋on_overlap 'error'|'skip_identical'（待實作）；新增 docs/MANUAL_TODO.md 記手冊要寫的重點 | 還原：git revert
+18. 07:02 D6 已決：桶範圍＋gap 'error'|'bridge'|'skip'，狀態 v2（待實作）；MANUAL_TODO 第 2 條 | 還原：git revert

@@ -173,7 +173,7 @@ v0.1 範圍不變，以下列為需求或未來工作：
 4. **15 分鐘桶裡的 delta() 是 0**（桶內只有一筆讀數）。需量要靠內插：v0.1 的 resample（linear）可以先把累計值內插到 15 分鐘格點，再取相鄰差。v0.2 規劃 counter 的「格點 delta」accessor（interpolated delta at grid），並且和第 3 點的歸屬規則共用同一套實作。
 
 ## 13. 待決補充
-- D6 rollup 遇到不相鄰狀態：v0.1 是接起來；v0.2 加上桶範圍後，預設要 ERROR 還是接起來。
+- D6 rollup 遇到不相鄰狀態：**已決（2026-12-16 06:54）counter_agg 加選用桶範圍 [bucket_start, bucket_end)，狀態升 "v":2（仍讀 v1）；有桶範圍時：相鄰照常接起來、不相鄰預設 ERROR；參數 gap => 'error' | 'bridge' | 'skip'（skip＝各段只算內部、不跨空隙；邊界到首筆的小段會漏，精確 TOU 用 bucket_usage，邊界內插留 v0.3）；沒有桶範圍的舊狀態維持現行接法**。手冊要說明 TOU 必須帶桶範圍或用 bucket_usage。（待實作）
 - D7 cargo pgrx test：pgrx 的測試框架要把擴充裝進 pg_config 指到的系統 PG 目錄，用一般使用者會 Permission denied。可以改用 pgrx 自己管理的 PG 19（cargo pgrx init 下載編譯，約多 1 GB）讓測試能跑，或維持現在 SQL 腳本驗證的做法。
 
 
