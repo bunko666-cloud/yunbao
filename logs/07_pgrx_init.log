@@ -1,0 +1,6 @@
+[1m[37m   Discovered[39m[0m Postgres v13.23, v14.25, v15.20, v16.16, v17.12, v18.7, v19.0
+[32m[1m  Downloading[0m[39m Postgres v19.0 from https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2
+[32m[1m    Untarring[0m[39m Postgres v19.0 to /home/bunko/.pgrx/19.0_unpack
+[32m[1m     Renaming[0m[39m /home/bunko/.pgrx/19.0_unpack/postgresql-19.0 -> /home/bunko/.pgrx/19.0
+[32m[1m  Configuring[0m[39m Postgres v19.0
+[32m[1m    Compiling[0m[39m Postgres v19.0

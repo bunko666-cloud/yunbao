@@ -174,7 +174,7 @@ v0.1 範圍不變，以下列為需求或未來工作：
 
 ## 13. 待決補充
 - D6 rollup 遇到不相鄰狀態：**已決（2026-12-16 06:54）counter_agg 加選用桶範圍 [bucket_start, bucket_end)，狀態升 "v":2（仍讀 v1）；有桶範圍時：相鄰照常接起來、不相鄰預設 ERROR；參數 gap => 'error' | 'bridge' | 'skip'（skip＝各段只算內部、不跨空隙；邊界到首筆的小段會漏，精確 TOU 用 bucket_usage，邊界內插留 v0.3）；沒有桶範圍的舊狀態維持現行接法**。手冊要說明 TOU 必須帶桶範圍或用 bucket_usage。（待實作）
-- D7 cargo pgrx test：pgrx 的測試框架要把擴充裝進 pg_config 指到的系統 PG 目錄，用一般使用者會 Permission denied。可以改用 pgrx 自己管理的 PG 19（cargo pgrx init 下載編譯，約多 1 GB）讓測試能跑，或維持現在 SQL 腳本驗證的做法。
+- D7 cargo pgrx test：**已決（2026-12-16 06:56）用 pgrx 自管 PG 19（cargo pgrx init --pg19 download）**；SQL 腳本＋VERIFICATION_LOG 仍是主要驗證，pgrx 測試補函數層級邊界情況與日後 CI。系統安裝改用 --pg-config /usr/pgsql-19/bin/pg_config。
 
 
 ## 14. 第二批（v0.2.0，2026-12-16 02:49 起；謙哥授權夜間繼續開發，D1–D7 維持原預設、不做決定）

@@ -22,3 +22,4 @@
 16. 06:58 D4 已決：quality_agg 預設不變，新增 spike_mode 'delta'|'rate'（待實作）；DESIGN.md 第 162 行改成已決 | 還原：git revert
 17. 07:00 D5 已決：rollup 預設 ERROR＋on_overlap 'error'|'skip_identical'（待實作）；新增 docs/MANUAL_TODO.md 記手冊要寫的重點 | 還原：git revert
 18. 07:02 D6 已決：桶範圍＋gap 'error'|'bridge'|'skip'，狀態 v2（待實作）；MANUAL_TODO 第 2 條 | 還原：git revert
+19. 07:05 D7 已決：cargo pgrx init --pg19 download（pgrx 自管 PG 19，裝在 ~/.pgrx/19.x/，自己的連接埠）| 舊：~/.pgrx/config.toml 只有 pg19 = "/usr/pgsql-19/bin/pg_config"（備份 tmp/pgrx_config.toml.before_D7、logs/07_pgrx_before.txt）| 新：config.toml 的 pg19 會改指向 pgrx 自管的 pg_config；之後安裝到系統 PG 要明確用 cargo pgrx package --pg-config /usr/pgsql-19/bin/pg_config | 還原：cp tmp/pgrx_config.toml.before_D7 ~/.pgrx/config.toml，刪掉 ~/.pgrx/19.x 目錄。不碰系統 /usr/pgsql-19、不碰 yunbao01
