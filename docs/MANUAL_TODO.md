@@ -11,3 +11,5 @@
 | 7 | 2026-12-16 07:02 | 兩版 time_bucket | time_bucket 與 time_bucket_rs 的選用表（預設 plpgsql，大量批次用 Rust）；兩版保證一致的方式 | D12 |
 | 8 | 2026-12-16 07:29 | explain(state) | yunbao.explain(counter_state／counter_series_state／series_state) 回 jsonb，時間依 session TimeZone 顯示成 ISO 文字；只給人看、不能匯回；狀態本身仍是 int8 微秒（D3）；counter_series_state 會列出全部讀數，大狀態請用 - 'points' 只看摘要 | D3 |
 | 9 | 2026-12-16 07:30 | spike_mode | quality_agg 第 5 個參數 spike_mode 'delta'（預設）| 'rate'；rate 的門檻單位是「值 ÷ 小時」（kWh 讀數就是 kW）；抄表間隔不固定（斷線補傳）時用 rate；間隔固定時兩者等價；聚合不支援具名參數，只能用位置參數；unexplained 會跟著 spike 判定改變 | D4 |
+| 10 | 2026-12-16 07:35 | rollup 的兩個新參數 | rollup(state, on_overlap, gap)：on_overlap NULL／'error'（預設）| 'skip_identical'（批次重跑造成的完全相同狀態只算一次）；gap NULL／'error'（預設）| 'bridge'（舊行為，缺口內的用電算進去）| 'skip'（不算缺口，skipped_gaps 記次數）；聚合不能用具名參數，例：rollup(cs, NULL, 'skip')、rollup(cs, 'skip_identical', NULL)；只有帶桶範圍（counter_agg 第 5 個參數 tstzrange '[)'）的狀態才判斷相鄰 | D5、D6 |
+| 11 | 2026-12-16 07:35 | TOU 分時段加總 | 每個時段實例一個帶桶狀態 → rollup(cs, NULL, 'skip') 才是「只算本時段」；以前的寫法（不帶桶）會把時段之間的用電也算進去，實測 1.8–14 倍；跨月切開但實際相鄰的實例會自動接起來；要完全等於真值需邊界讀數（閉區間名目時間）或改用 counter_series_agg + bucket_usage | D6 |

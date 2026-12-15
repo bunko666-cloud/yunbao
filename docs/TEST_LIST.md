@@ -68,4 +68,4 @@
 | T-T06 | 日光節約轉換日對照（D12） | sql/37：8 個時區轉換點 ±36 小時、6 種寬度、預設與自訂 origin | 不一致 0 |
 | T-T07 | 錯誤與 NULL（D12） | sql/37 | 和 plpgsql 版同樣報錯（訊息相同）、同樣回 NULL |
 | T-X02 | cargo pgrx test | cargo pgrx test pg19：既有 2 個＋新增邊界測試（序列化往返、v1/v2 混用、錯誤訊息、time_bucket_rs 對照） | 全部通過 |
-| T-G01 | v0.2 腳本回歸 | 重跑 sql/11、13、18、22、23（輸出另存 *.v03.out） | 與 v0.2 結果相同；預期差異只有 "v":2 與 status 優先順序（partial 且跨缺口的桶改標 gap） |
+| T-G01 | v0.2 腳本回歸 | 重跑 sql/11、18、22、23（輸出另存 *.v03.out）；sql/13 不重跑：它用的 t.daily_state 已在 v0.2 收尾時刪除，平行涵蓋改由 T-Q04、T-C17 | 與 v0.2 結果相同；預期差異只有 "v":2 與 status 優先順序（partial 且跨缺口的桶改標 gap） |
