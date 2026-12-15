@@ -233,6 +233,6 @@ yunbao.bucket_demand(s counter_series_state, start, stop, width interval DEFAULT
 ### 14.4 新的待決事項（不影響目前預設）
 - D8 純時間寬度的桶：**已決（2026-12-16 06:57）維持照絕對時間切、不加選項**（每個小時桶都真的是一小時；與 PG date_bin 一致；要牆鐘請先 AT TIME ZONE 轉當地時間再切）。
 - D9 換表空窗：**已決（2026-12-16 06:58）bucket_usage 新增 status 'epoch_change'（用量照算得出的部分，換表那一步仍為 0）與欄位 unknown_seconds；status 優先順序 no_data > epoch_change > gap > partial > ok**。（待實作）
-- D10 跨過大缺口（離線）的桶：目前給內插值＋status 'gap'（讓總和守恆）；要不要提供「超過 max_gap 就給 NULL」的模式（總和就不再守恆）。
+- D10 跨大缺口的桶：**已決（2026-12-16 06:59）bucket_usage 與 bucket_demand 新增 on_gap => 'interpolate' | 'null'；預設 interpolate（總量守恆，計費對帳用）；null 給畫圖分析用（加總不再等於總用量）；兩種模式 status 都標 'gap'**。（待實作）
 - D11 時間戳對齊名目時間：要不要內建 snap 參數（例如 snap => '15 minutes'），還是維持由呼叫端自己對齊。
 - D12 time_bucket 用 plpgsql 實作（目前，正確性交給 PG）；要不要之後改用 Rust 實作。

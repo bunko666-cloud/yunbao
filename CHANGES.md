@@ -25,3 +25,4 @@
 19. 07:05 D7 已決：cargo pgrx init --pg19 download（pgrx 自管 PG 19，裝在 ~/.pgrx/19.x/，自己的連接埠）| 舊：~/.pgrx/config.toml 只有 pg19 = "/usr/pgsql-19/bin/pg_config"（備份 tmp/pgrx_config.toml.before_D7、logs/07_pgrx_before.txt）| 新：config.toml 的 pg19 會改指向 pgrx 自管的 pg_config；之後安裝到系統 PG 要明確用 cargo pgrx package --pg-config /usr/pgsql-19/bin/pg_config | 還原：cp tmp/pgrx_config.toml.before_D7 ~/.pgrx/config.toml，刪掉 ~/.pgrx/19.x 目錄。不碰系統 /usr/pgsql-19、不碰 yunbao01
 20. 07:08 D8 已決：維持絕對時間、不改程式；MANUAL_TODO 第 3 條 | 還原：git revert
 21. 07:11 D9 已決：status 'epoch_change'＋unknown_seconds（待實作）；MANUAL_TODO 第 4 條 | 還原：git revert
+22. 07:14 D10 已決：on_gap 'interpolate'|'null'（待實作）；MANUAL_TODO 第 5 條 | 還原：git revert

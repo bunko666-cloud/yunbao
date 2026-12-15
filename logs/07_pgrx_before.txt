@@ -1,3 +1,4 @@
 40M	/home/bunko/.pgrx/data-19
 [configs]
 pg19 = "/usr/pgsql-19/bin/pg_config"
+558M	/home/bunko/.pgrx/19.0
