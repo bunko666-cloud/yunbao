@@ -26,3 +26,4 @@
 20. 07:08 D8 已決：維持絕對時間、不改程式；MANUAL_TODO 第 3 條 | 還原：git revert
 21. 07:11 D9 已決：status 'epoch_change'＋unknown_seconds（待實作）；MANUAL_TODO 第 4 條 | 還原：git revert
 22. 07:14 D10 已決：on_gap 'interpolate'|'null'（待實作）；MANUAL_TODO 第 5 條 | 還原：git revert
+23. 07:17 D11 已決：snap／snap_tolerance（待實作）；MANUAL_TODO 第 6 條；VERIFICATION_LOG 記 cargo pgrx test 2 passed | 還原：git revert

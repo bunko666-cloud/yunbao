@@ -7,3 +7,4 @@
 | 3 | 2026-12-16 06:57 | 夏令時間與小時桶 | 月、日照牆鐘，純時間寬度照絕對時間；秋天重複的一小時是兩個桶、春天少一個桶；要牆鐘切法用 ts AT TIME ZONE 'Europe/Berlin' 再切，附範例 | D8 |
 | 4 | 2026-12-16 06:58 | bucket_usage 的 status | 五種 status 的意義與優先順序（no_data > epoch_change > gap > partial > ok）；換表那一步為何不計；unknown_seconds、readings、max_span_seconds 怎麼用來估算或剔除 | D9 |
 | 5 | 2026-12-16 06:59 | 大缺口的兩種模式 | on_gap 'interpolate'（計費、對帳，總量守恆）與 'null'（畫圖、分析，避免把猜的值當真；加總不等於總用量）的使用時機；WHERE status = 'ok' 篩選 | D10 |
+| 6 | 2026-12-16 07:01 | 時間戳對齊 | 為什麼要對齊（實測 2.43 kWh vs 0.001 kWh）；date_bin 往下取整的陷阱；snap 與 snap_tolerance 的用法、超出容許範圍與同格點衝突的處理 | D11 |
