@@ -112,6 +112,32 @@ pub fn interval_us(iv: &Interval, what: &str) -> i64 {
         .unwrap_or_else(|| error!("yunbao: {what} out of range"))
 }
 
+pub fn set_once_fmt<T: PartialEq + Copy>(slot: &mut Option<T>, v: Option<T>, what: &str, f: fn(T) -> String) {
+    if let Some(v) = v {
+        match slot {
+            None => *slot = Some(v),
+            Some(old) if *old == v => {}
+            Some(old) => error!("yunbao: {what} must be the same for all rows of a group ({} vs {})", f(*old), f(v)),
+        }
+    }
+}
+
+pub fn fmt_mode(m: u8) -> String {
+    match m {
+        1 => "'delta'".into(),
+        2 => "'rate'".into(),
+        x => format!("{x}"),
+    }
+}
+
+pub fn fmt_snap(x: (i64, i64)) -> String {
+    format!("snap {} s, tolerance {} s", x.0 as f64 / 1e6, x.1 as f64 / 1e6)
+}
+
+pub fn fmt_bucket(x: (i64, i64)) -> String {
+    format!("[{}, {})", ts_plain(x.0), ts_plain(x.1))
+}
+
 pub fn set_once<T: PartialEq + Copy + std::fmt::Debug>(slot: &mut Option<T>, v: Option<T>, what: &str) {
     if let Some(v) = v {
         match slot {
@@ -162,9 +188,9 @@ pub unsafe fn push_ex(
         set_once(&mut s.policy, policy, "policy");
         set_once(&mut s.gap_us, gap_us, "max_gap");
         set_once(&mut s.thr, thr, "spike_threshold");
-        set_once(&mut s.mode, ex.mode, "spike_mode");
-        set_once(&mut s.snap, ex.snap, "snap / snap_tolerance");
-        set_once(&mut s.bucket, ex.bucket, "bucket");
+        set_once_fmt(&mut s.mode, ex.mode, "spike_mode", fmt_mode);
+        set_once_fmt(&mut s.snap, ex.snap, "snap / snap_tolerance", fmt_snap);
+        set_once_fmt(&mut s.bucket, ex.bucket, "bucket", fmt_bucket);
         s.pts.push(Pt { ts, v, epoch });
     });
     st
@@ -196,9 +222,9 @@ fn yb_points_combine(a: Option<Internal>, b: Option<Internal>, fcinfo: pg_sys::F
                 set_once(&mut s.policy, bs.policy, "policy");
                 set_once(&mut s.gap_us, bs.gap_us, "max_gap");
                 set_once(&mut s.thr, bs.thr, "spike_threshold");
-                set_once(&mut s.mode, bs.mode, "spike_mode");
-                set_once(&mut s.snap, bs.snap, "snap / snap_tolerance");
-                set_once(&mut s.bucket, bs.bucket, "bucket");
+                set_once_fmt(&mut s.mode, bs.mode, "spike_mode", fmt_mode);
+                set_once_fmt(&mut s.snap, bs.snap, "snap / snap_tolerance", fmt_snap);
+                set_once_fmt(&mut s.bucket, bs.bucket, "bucket", fmt_bucket);
                 s.pts.extend_from_slice(&bs.pts);
                 return;
             }

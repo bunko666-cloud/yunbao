@@ -68,6 +68,13 @@ pub fn apply_snap(pts: &[Pt], grid: i64, tol: i64) -> (Vec<Pt>, SnapStats) {
                     st.merged += 1;
                     continue;
                 }
+                if lp.v == p.v {
+                    let ep = |e: Option<i64>| e.map_or("NULL".to_string(), |x| x.to_string());
+                    error!(
+                        "yunbao: readings at {} and {} both snap to {} with the same value {} but different epochs ({} vs {})",
+                        ts_plain(*lorig), ts_plain(orig), ts_plain(p.ts), p.v, ep(lp.epoch), ep(p.epoch)
+                    );
+                }
                 error!(
                     "yunbao: readings at {} and {} both snap to {} with different values ({} vs {})",
                     ts_plain(*lorig), ts_plain(orig), ts_plain(p.ts), lp.v, p.v

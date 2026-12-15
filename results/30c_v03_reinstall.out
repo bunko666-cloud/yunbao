@@ -1,0 +1,78 @@
+BEGIN
+時間: 0.058 ms
+SET
+時間: 0.031 ms
+SET
+時間: 0.013 ms
+SET
+時間: 0.038 ms
+SET
+時間: 0.019 ms
+空值顯示為 "[NULL]"。
+┌───────────────────────────────────────┬───────┐
+│              check_name               │ count │
+├───────────────────────────────────────┼───────┤
+│ tables using yunbao types (must be 0) │     0 │
+└───────────────────────────────────────┴───────┘
+(1 筆資料)
+
+時間: 1.405 ms
+DROP EXTENSION
+時間: 1.651 ms
+CREATE EXTENSION
+時間: 3.793 ms
+┌─────────────────┬─────────┬───────┐
+│       id        │ prokind │ count │
+├─────────────────┼─────────┼───────┤
+│ objects by kind │ a       │    15 │
+│ objects by kind │ f       │    57 │
+└─────────────────┴─────────┴───────┘
+(2 筆資料)
+
+時間: 0.724 ms
+┌─────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│         id          │                                                     oid                                                     │
+├─────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ bucket_usage family │ bucket_usage(counter_series_state,timestamp with time zone,timestamp with time zone,interval,interval,text) │
+│ bucket_usage family │ bucket_usage(counter_series_state,tstzrange[],interval)                                                     │
+│ bucket_usage family │ bucket_usage_ranges(counter_series_state,tstzrange[],interval,text)                                         │
+└─────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+(3 筆資料)
+
+時間: 0.404 ms
+SELECT 1
+時間: 0.652 ms
+┌──────────────────────────┬────────────────────────────────┬──────────┐
+│            id            │             shape              │   err    │
+├──────────────────────────┼────────────────────────────────┼──────────┤
+│ v0.2 literal call shapes │ grid 4 untyped literals        │ no error │
+│ v0.2 literal call shapes │ ranges 2 args literal          │ no error │
+│ v0.2 literal call shapes │ ranges 3 args literal          │ no error │
+│ v0.2 literal call shapes │ bucket_usage_ranges 4 literals │ no error │
+│ v0.2 literal call shapes │ bucket_demand 4 literals       │ no error │
+└──────────────────────────┴────────────────────────────────┴──────────┘
+(5 筆資料)
+
+時間: 0.945 ms
+┌──────────────────┬────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│        id        │                 k                  │                                                                                        err                                                                                        │
+├──────────────────┼────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ clearer messages │ snap: same value, different epoch  │ ERROR: yunbao: readings at 2026-01-01T10:59:59+08:00 and 2026-01-01T11:00:01+08:00 both snap to 2026-01-01T11:00:00+08:00 with the same value 8 but different epochs (1 vs 2)     │
+│ clearer messages │ snap differs within a group        │ ERROR: yunbao: snap / snap_tolerance must be the same for all rows of a group (snap 900 s, tolerance 60 s vs snap 300 s, tolerance 60 s)                                          │
+│ clearer messages │ spike_mode differs within a group  │ ERROR: yunbao: spike_mode must be the same for all rows of a group ('delta' vs 'rate')                                                                                            │
+│ clearer messages │ bucket differs within a group      │ ERROR: yunbao: bucket must be the same for all rows of a group ([2026-01-01T00:00:00+08:00, 2026-01-01T01:00:00+08:00) vs [2026-01-01T00:00:00+08:00, 2026-01-01T02:00:00+08:00)) │
+│ clearer messages │ snap: different values (unchanged) │ ERROR: yunbao: readings at 2026-01-01T10:59:59+08:00 and 2026-01-01T11:00:01+08:00 both snap to 2026-01-01T11:00:00+08:00 with different values (8 vs 9)                          │
+└──────────────────┴────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+(5 筆資料)
+
+時間: 0.522 ms
+┌──────────────────┬────────────────┐
+│        id        │ yunbao_version │
+├──────────────────┼────────────────┤
+│ yunbao_version() │ 0.3.0          │
+└──────────────────┴────────────────┘
+(1 筆資料)
+
+時間: 0.043 ms
+COMMIT
+時間: 0.700 ms

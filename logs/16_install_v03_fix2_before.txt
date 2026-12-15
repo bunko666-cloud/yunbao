@@ -1,0 +1,4 @@
+2026-12-16 07:51:33 CST
+c2bc6c08784b185bc7f20c983c7ec91da2b2719b341b701d131eb88ed97424fb  /usr/pgsql-19/lib/yunbao.so
+a6e301f958dc3d5eb02d39a9d33cc4db362038c763e88cddec24370ac49875b0  /usr/pgsql-19/share/extension/yunbao--0.3.0.sql
+default_version = '0.3.0'

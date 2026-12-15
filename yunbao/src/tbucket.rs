@@ -288,6 +288,19 @@ pub fn date_bin(stride: i64, src: i64, origin: i64) -> i64 {
     r
 }
 
+/// Infinite origin: make the same PG call the plpgsql version makes, so PG raises its own error
+/// (same SQLSTATE and the same translated message under any lc_messages).
+unsafe fn pg_raise_origin_bin(width: &Interval, t: i64, o: TimestampWithTimeZone) -> ! {
+    let _ = pgrx::fcinfo::direct_function_call_as_datum(pg_sys::timestamptz_bin, &[width.clone().into_datum(), Some(pg_sys::Datum::from(t)), o.into_datum()]);
+    error!("origin out of range")
+}
+unsafe fn pg_raise_infinity_to_int() -> ! {
+    let cs = CString::new("Infinity").unwrap();
+    let n = pgrx::fcinfo::direct_function_call_as_datum(pg_sys::numeric_in, &[Some(pg_sys::Datum::from(cs.as_ptr() as usize)), Some(pg_sys::Datum::from(0usize)), Some(pg_sys::Datum::from(-1i32))]);
+    let _ = pgrx::fcinfo::direct_function_call_as_datum(pg_sys::numeric_int4, &[n]);
+    error!("cannot convert infinity to integer")
+}
+
 /// Bucket [start, end) in UTC microseconds; same rules as the plpgsql time_bucket_range (DESIGN 14.1).
 unsafe fn bucket(width: &Interval, ts: TimestampWithTimeZone, origin: Option<TimestampWithTimeZone>, tz: Option<&str>, fcinfo: pg_sys::FunctionCallInfo) -> (i64, i64) {
     if !ts.is_finite() {
@@ -302,7 +315,7 @@ unsafe fn bucket(width: &Interval, ts: TimestampWithTimeZone, origin: Option<Tim
         let oa = match origin {
             Some(o) => {
                 if !o.is_finite() {
-                    error!("origin out of range");
+                    pg_raise_origin_bin(width, t, o);
                 }
                 o.into_inner()
             }
@@ -321,7 +334,7 @@ unsafe fn bucket(width: &Interval, ts: TimestampWithTimeZone, origin: Option<Tim
     let lo = z.local(t);
     if m != 0 {
         let o = match origin {
-            Some(o) if !o.is_finite() => error!("cannot convert infinity to integer"),
+            Some(o) if !o.is_finite() => pg_raise_infinity_to_int(),
             Some(o) => z.local(o.into_inner()),
             None => 0, // local 2000-01-01 00:00
         };
@@ -337,7 +350,7 @@ unsafe fn bucket(width: &Interval, ts: TimestampWithTimeZone, origin: Option<Tim
         (z.utc(s), z.utc(e))
     } else {
         let o = match origin {
-            Some(o) if !o.is_finite() => error!("origin out of range"),
+            Some(o) if !o.is_finite() => pg_raise_origin_bin(width, t, o),
             Some(o) => z.local(o.into_inner()),
             None => 2 * DAY, // local Monday 2000-01-03 00:00
         };
@@ -375,7 +388,12 @@ fn time_bucket_rs(
     fcinfo: pg_sys::FunctionCallInfo,
 ) -> Option<TimestampWithTimeZone> {
     let (w, t) = (width?, ts?);
-    let (s, _) = unsafe { bucket(&w, t, origin, tz, fcinfo) };
+    let (s, e) = unsafe { bucket(&w, t, origin, tz, fcinfo) };
+    if s == e {
+        // same as the plpgsql time_bucket = lower(time_bucket_range): an empty range has no lower bound
+        // (happens only for a local day that does not exist, e.g. Pacific/Apia 2011-12-30, with a non-midnight origin)
+        return None;
+    }
     Some(to_ts(s))
 }
 

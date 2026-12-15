@@ -70,3 +70,4 @@
 | T-X02 | cargo pgrx test | cargo pgrx test pg19：既有 2 個＋新增邊界測試（序列化往返、v1/v2 混用、錯誤訊息、time_bucket_rs 對照） | 全部通過 |
 | T-G01 | v0.2 腳本回歸 | 重跑 sql/11、18、22、23（輸出另存 *.v03.out）；sql/13 不重跑：它用的 t.daily_state 已在 v0.2 收尾時刪除，平行涵蓋改由 T-Q04、T-C17 | 與 v0.2 結果相同；預期差異只有 "v":2 與 status 優先順序（partial 且跨缺口的桶改標 gap） |
 | T-B08b | 範圍版 on_gap 重跑（修正後） | bucket_usage_ranges 重跑 T-B08 的範圍版案例；bucket_usage(tstzrange[], max_gap) 與 _ranges 'interpolate' 相同；v0.2 常數寫法可呼叫（sql/30b） | 結果同 T-B08；舊寫法不再不唯一 |
+| T-M01 | 訊息措辭（修正後） | spike_mode／snap／bucket 不一致與 snap 同值不同 epoch 的訊息用名稱與時間顯示（sql/30c） | 不出現內部代碼或微秒 |

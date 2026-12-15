@@ -312,7 +312,8 @@ mod tests {
             "SELECT count(*) FROM pg_temp.dstp p,
                (VALUES ('15 minutes'::interval), ('1 hour'), ('1 day'), ('1 week'), ('1 month'), ('2 days 12 hours')) w(w),
                (VALUES (NULL::timestamptz), ('2001-02-03 04:05:06.789+00')) o(o)
-             WHERE yunbao.time_bucket_range(w, p.ts, o, p.tz) IS DISTINCT FROM yunbao.time_bucket_range_rs(w, p.ts, o, p.tz)",
+             WHERE yunbao.time_bucket_range(w, p.ts, o, p.tz) IS DISTINCT FROM yunbao.time_bucket_range_rs(w, p.ts, o, p.tz)
+                OR yunbao.time_bucket(w, p.ts, o, p.tz) IS DISTINCT FROM yunbao.time_bucket_rs(w, p.ts, o, p.tz)",
         );
         assert_eq!(mm, 0, "mismatches out of {} comparisons", n * 12);
     }
@@ -333,6 +334,11 @@ mod tests {
             err("SELECT yunbao.time_bucket('1 day', 'infinity'::timestamptz)"),
             err("SELECT yunbao.time_bucket_rs('1 day', 'infinity'::timestamptz)")
         );
+        // infinite origin: PG raises its own error, so the message also matches under a translated lc_messages
+        Spi::run("SET lc_messages = 'C'").unwrap();
+        assert_eq!(err("SELECT yunbao.time_bucket_rs('1 month', now(), 'infinity')"), "ERROR: cannot convert infinity to integer");
+        assert_eq!(err("SELECT yunbao.time_bucket_rs('1 day', now(), 'infinity')"), "ERROR: origin out of range");
+        assert!(one_bool("SELECT yunbao.time_bucket_rs('1 day', '2011-12-30 10:00+00', '2001-02-03 04:05:06.789+00', 'Pacific/Apia') IS NULL"));
         assert!(one_bool("SELECT yunbao.time_bucket_rs(NULL, now()) IS NULL AND yunbao.time_bucket_rs('1 day', NULL) IS NULL AND yunbao.time_bucket_range_rs(NULL, NULL) IS NULL"));
         assert!(one_bool("SELECT yunbao.time_bucket_rs('1 day', '2026-06-01 12:00+00') = yunbao.time_bucket('1 day', '2026-06-01 12:00+00')"));
     }
