@@ -19,3 +19,4 @@ sql/21       time_bucket 驗證；sql/22 bucket_usage 手算；sql/23 電表：�
 yunbao/src/usage.rs  counter_series_agg／bucket_usage／bucket_demand；time_bucket 是 lib.rs 裡的 plpgsql
 tmp/20_v1_dollar_quote_bug.out  第一次 sql/20 的輸出（$$ 被我的編輯程式改壞，已 ROLLBACK）
 LICENSE  授權全文（PostgreSQL License，D1 已決 2026-12-16）
+docs/MANUAL_TODO.md  使用手冊待寫重點清單（討論中決定要寫進手冊的內容）

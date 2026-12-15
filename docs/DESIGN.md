@@ -160,7 +160,7 @@ yunbao.quality_agg(ts timestamptz, value float8, max_gap interval, spike_thresho
 - D2 命名：**已決（2026-12-16 06:50）schema yunbao，函式不加前綴**（不和 PG 內建或 Toolkit 撞名；可用 search_path 或 yunbao. 限定名呼叫）。
 - D3 狀態時間欄位：**已決（2026-12-16 06:51）維持 int8 微秒**（PG timestamptz 內部表示，無損、無時區問題、合併快）。好讀需求另以 yunbao.explain(state) 處理（待做）。
 - D4 spike／dip 規則：**已決（2026-12-16 06:52）預設維持相鄰點絕對差值；新增選用參數 spike_mode => 'delta' | 'rate'（rate＝差值÷時間間隔，仍只看相鄰點，可平行合併）**；相對比例／時間窗不做。（待實作）
-- D5 rollup 遇到重疊直接 ERROR；要不要提供「容忍重疊、以時間為準去重」的變體。（D6、D7 見第 13 節）
+- D5 rollup 遇到重疊：**已決（2026-12-16 06:53）預設 ERROR（訊息列出重疊的兩段時間）；新增 on_overlap => 'error' | 'skip_identical'（完全相同的狀態只算一次，部分重疊仍 ERROR）**。手冊要詳細說明：精簡狀態無法對部分重疊去重，需要任意重疊時改用 counter_series_agg + bucket_usage（附範例）。（待實作）（D6、D7 見第 13 節）
 
 
 ## 12. TOU 實測帶回的需求（2026-12-16 02:43 臺北加入；來源：timescaledb-toolkit/series/07_tou_check.md、05_gap_list.md 第 11–15 列）
