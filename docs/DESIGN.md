@@ -159,7 +159,7 @@ yunbao.quality_agg(ts timestamptz, value float8, max_gap interval, spike_thresho
 - D1 授權：**已決（2026-12-16 06:48）PostgreSQL License**。LICENSE 檔在專案根目錄，Cargo.toml license = "PostgreSQL"。
 - D2 命名：**已決（2026-12-16 06:50）schema yunbao，函式不加前綴**（不和 PG 內建或 Toolkit 撞名；可用 search_path 或 yunbao. 限定名呼叫）。
 - D3 狀態時間欄位：**已決（2026-12-16 06:51）維持 int8 微秒**（PG timestamptz 內部表示，無損、無時區問題、合併快）。好讀需求另以 yunbao.explain(state) 處理（待做）。
-- D4 spike／dip 規則只看相鄰點差值；要不要加上「相對比例」或「時間窗」版本。
+- D4 spike／dip 規則：**已決（2026-12-16 06:52）預設維持相鄰點絕對差值；新增選用參數 spike_mode => 'delta' | 'rate'（rate＝差值÷時間間隔，仍只看相鄰點，可平行合併）**；相對比例／時間窗不做。（待實作）
 - D5 rollup 遇到重疊直接 ERROR；要不要提供「容忍重疊、以時間為準去重」的變體。（D6、D7 見第 13 節）
 
 

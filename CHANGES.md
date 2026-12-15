@@ -19,3 +19,4 @@
 13. 06:50 D1 已決：新增 LICENSE（PostgreSQL License 全文，版權人 bunko666-cloud）；DESIGN.md 第 28、159 行改成已決；Cargo.toml 原本就是 license = "PostgreSQL"，不用改 | 舊：無 LICENSE | 新：LICENSE | 還原：git revert 這個 commit
 14. 06:52 D2 已決：維持 schema yunbao、不加前綴；DESIGN.md 第 160 行改成已決；程式不用改 | 還原：git revert
 15. 06:56 D3 已決：狀態時間維持 int8 微秒；DESIGN.md 第 161 行改成已決；程式不用改 | 還原：git revert
+16. 06:58 D4 已決：quality_agg 預設不變，新增 spike_mode 'delta'|'rate'（待實作）；DESIGN.md 第 162 行改成已決 | 還原：git revert
