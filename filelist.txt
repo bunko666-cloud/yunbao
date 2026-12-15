@@ -20,3 +20,18 @@ yunbao/src/usage.rs  counter_series_agg／bucket_usage／bucket_demand；time_bu
 tmp/20_v1_dollar_quote_bug.out  第一次 sql/20 的輸出（$$ 被我的編輯程式改壞，已 ROLLBACK）
 LICENSE  授權全文（PostgreSQL License，D1 已決 2026-12-16）
 docs/MANUAL_TODO.md  使用手冊待寫重點清單（討論中決定要寫進手冊的內容）
+第三批（v0.3.0）：
+yunbao/src/explain.rs   explain(counter_state／counter_series_state／series_state) → jsonb（D3）
+yunbao/src/tbucket.rs   time_bucket_rs／time_bucket_range_rs／yb_tz_transitions（D12）
+yunbao/src/counter.rs、points.rs、quality.rs、usage.rs、lib.rs  v0.3 改版（桶範圍、rollup 新參數、spike_mode、epoch_change、on_gap、snap、bucket_usage_ranges、12 個 #[pg_test]）
+docs/PERF_PLAN_time_bucket.md  time_bucket 效能測試計畫（只是計畫，未執行）
+sql/30、30b、30c   重裝 0.3.0 與物件檢查（30b：bucket_usage_ranges 修正後；30c：第 2 次修正後＋訊息）
+sql/31 explain；32 spike_mode；33 rollup 重疊；34／34b rollup 缺口＋TOU A/B/C（34b 補充：按月 rollup、C 的相鄰時段）
+sql/35 換表／unknown_seconds／on_gap；35b 範圍版 on_gap 改用 bucket_usage_ranges 後重跑；36 snap；37 time_bucket_rs（系統 PG）；37x 調查 sql/37 第 1 次的兩個不一致（唯讀）
+results/*.v03.out   T-G01：sql/11、18、22、23 在 v0.3 重跑（舊輸出不動）
+logs/09–16   v0.3 的 cargo pgrx test、package、安裝前後 sha256
+tmp/v03_lib_tests.rs                               測試程式草稿副本
+tmp/32_quality_rate.try1_dip_exactly_at_threshold.out   T-Q03 第 1 次（測試資料剛好等於門檻）
+tmp/34_rollup_gap_tou.try1_group_by_literal_script_error.out   sql/34 第 1 次（我的腳本錯，已 ROLLBACK）
+tmp/36_snap.try1_bucket_usage_ambiguous.out        sql/36 第 1 次（發現 bucket_usage 多載不唯一）
+tmp/37_time_bucket_rs.try1_apia_null_and_untranslated_msgs.out   sql/37 第 1 次（發現阿皮亞 NULL 與未翻譯訊息）
