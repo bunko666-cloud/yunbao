@@ -16,3 +16,4 @@
 10. 02:53 sudo cp v0.2.0 到系統 PG 19：yunbao.so 換新、control 的 default_version 從 0.1.0 改成 0.2.0、新增 yunbao--0.2.0.sql（0.1.0 的 sql 留著） | 舊：yunbao.so sha256 27905d1c…ae909、default_version 0.1.0 | 新：見 logs/06_install_v02_after.txt（最後一次 de5307ae…c4c5b） | 還原：cp 回 v0.1 的建置（git d74389f 可以重建）或 DROP EXTENSION 後 sudo rm 檔案
 11. 02:53 第一次 sql/20 因為 lib.rs 的 $$ 被我的編輯程式改成 $ 而失敗，整筆交易 ROLLBACK（沒有留下任何變更），輸出留在 tmp/20_v1_dollar_quote_bug.out；修正後重建並重新安裝 .so
 12. 02:55 yunbao01：DROP TABLE t.daily_state（我自己的測試表）；DROP EXTENSION yunbao + CREATE EXTENSION yunbao VERSION '0.2.0'（還沒發佈，所以沒有寫升級腳本）；新增 m.zero_iv、m.h()、m.truth_kw15（576,000 列，產生器真值）、m.rd（讀數＋名目時間）、m.mclass | 只在 yunbao01 | dropdb yunbao01
+13. 06:50 D1 已決：新增 LICENSE（PostgreSQL License 全文，版權人 bunko666-cloud）；DESIGN.md 第 28、159 行改成已決；Cargo.toml 原本就是 license = "PostgreSQL"，不用改 | 舊：無 LICENSE | 新：LICENSE | 還原：git revert 這個 commit

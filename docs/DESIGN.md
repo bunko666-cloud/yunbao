@@ -25,7 +25,7 @@
 - 本機 /rustboy/2026/12/16/timescaledb-toolkit/src 有 toolkit 原始碼（上一階段為了建置而 clone），開發雲豹時不開啟該目錄的 .rs 檔。
 
 ## 4. 授權（暫定）
-- 暫定 **PostgreSQL License**（與 PG 本體相同，雲端業者也能用）。最終由謙哥決定（待決 D1）。
+- **PostgreSQL License**（與 PG 本體相同，雲端業者也能用）。2026-12-16 06:48 謙哥拍板（D1 已決）。
 
 ## 5. 命名慣例
 - 擴充名稱與 crate 名稱：yunbao。所有物件放在固定 schema **yunbao**（control：schema = yunbao，relocatable = false）。
@@ -156,7 +156,7 @@ yunbao.quality_agg(ts timestamptz, value float8, max_gap interval, spike_thresho
 - arg_max／arg_min：PARALLEL SAFE，無 combine（見 8.2）。
 
 ## 11. 待謙哥決定
-- D1 授權：PostgreSQL License（暫定）或 Apache-2.0。
+- D1 授權：**已決（2026-12-16 06:48）PostgreSQL License**。LICENSE 檔在專案根目錄，Cargo.toml license = "PostgreSQL"。
 - D2 命名：函式不加前綴放 schema yunbao（目前做法），或加 yb_ 前綴放 public（好處：不用 search_path；壞處：名稱長）。
 - D3 counter_state 的時間欄位：現在是 int8 微秒（精簡、無時區問題）；要不要改成 ISO 字串（好讀、較大）。
 - D4 spike／dip 規則只看相鄰點差值；要不要加上「相對比例」或「時間窗」版本。
