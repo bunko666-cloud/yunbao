@@ -1,0 +1,11 @@
+2026-12-16 07:41:28 CST
+c2bc6c08784b185bc7f20c983c7ec91da2b2719b341b701d131eb88ed97424fb  /usr/pgsql-19/lib/yunbao.so
+a6e301f958dc3d5eb02d39a9d33cc4db362038c763e88cddec24370ac49875b0  /usr/pgsql-19/share/extension/yunbao--0.3.0.sql
+c2bc6c08784b185bc7f20c983c7ec91da2b2719b341b701d131eb88ed97424fb  yunbao/target/release/yunbao-pg19/usr/pgsql-19/lib/yunbao.so
+a6e301f958dc3d5eb02d39a9d33cc4db362038c763e88cddec24370ac49875b0  yunbao/target/release/yunbao-pg19/usr/pgsql-19/share/extension/yunbao--0.3.0.sql
+default_version = '0.3.0'
+.rw-r--r--. root root  15 KB Wed Dec 16 02:39:50 2026 /usr/pgsql-19/share/extension/yunbao--0.1.0.sql
+.rw-r--r--. root root  23 KB Wed Dec 16 02:53:34 2026 /usr/pgsql-19/share/extension/yunbao--0.2.0.sql
+.rw-r--r--. root root  31 KB Wed Dec 16 07:41:28 2026 /usr/pgsql-19/share/extension/yunbao--0.3.0.sql
+.rw-r--r--. root root 228 B  Wed Dec 16 07:27:59 2026 /usr/pgsql-19/share/extension/yunbao.control
+.rwxr-xr-x. root root 2.3 MB Wed Dec 16 07:41:28 2026 /usr/pgsql-19/lib/yunbao.so

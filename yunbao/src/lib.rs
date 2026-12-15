@@ -91,7 +91,9 @@ CREATE AGGREGATE counter_series_agg(ts timestamptz, value double precision, poli
     SFUNC = yb_counter_series_trans_snap, STYPE = internal, FINALFUNC = yb_counter_series_final,
     COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
     DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
-CREATE FUNCTION bucket_usage(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL, on_gap text DEFAULT 'interpolate')
+-- bucket_usage(s, tstzrange[], max_gap) keeps the v0.2 arity: a 4-argument tstzrange[] overload would make the common
+-- grid call bucket_usage(s, '...', '...', '15 minutes') with untyped literals ambiguous. on_gap for a range list: bucket_usage_ranges.
+CREATE FUNCTION bucket_usage_ranges(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL, on_gap text DEFAULT 'interpolate')
 RETURNS TABLE (idx int, bucket_start timestamptz, bucket_end timestamptz, usage double precision,
                readings bigint, max_span_seconds double precision, unknown_seconds double precision, status text)
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
@@ -99,6 +101,12 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
     ARRAY(SELECT CASE WHEN isempty(b) OR lower_inf(b) THEN NULL ELSE lower(b) END FROM unnest(buckets) WITH ORDINALITY u(b, o) ORDER BY o),
     ARRAY(SELECT CASE WHEN isempty(b) OR upper_inf(b) THEN NULL ELSE upper(b) END FROM unnest(buckets) WITH ORDINALITY u(b, o) ORDER BY o),
     max_gap, on_gap)
+$$;
+CREATE FUNCTION bucket_usage(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL)
+RETURNS TABLE (idx int, bucket_start timestamptz, bucket_end timestamptz, usage double precision,
+               readings bigint, max_span_seconds double precision, unknown_seconds double precision, status text)
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT * FROM yunbao.bucket_usage_ranges(s, buckets, max_gap, 'interpolate')
 $$;
 -- time_bucket (batch 2) -------------------------------------------------------
 -- months/years -> calendar months in tz (default origin 2000-01-01 00:00 local);
@@ -340,6 +348,16 @@ mod tests {
         let t = one_text("SELECT yunbao.yb_tz_transitions('Asia/Taipei', '2000-01-01 00:00+00', '2030-01-01 00:00+00')::text");
         let tv: serde_json::Value = serde_json::from_str(&t).unwrap();
         assert_eq!(tv["path"], 1, "{t}");
+    }
+
+    /// v0.2 call shapes with untyped literals must stay unambiguous (grid 4 args, ranges 2-3 args)
+    #[pg_test]
+    fn bucket_usage_literal_calls() {
+        Spi::run("CREATE TEMP TABLE lit AS SELECT yunbao.counter_series_agg(t, v) s FROM (VALUES ('2026-01-01 00:00+00'::timestamptz, 0::float8), ('2026-01-01 01:00+00', 4)) z(t, v)").unwrap();
+        assert_eq!(one_text("SELECT sum(usage)::text FROM lit, yunbao.bucket_usage(s, '2026-01-01 00:00+00', '2026-01-01 01:00+00', '15 minutes')"), "4");
+        assert_eq!(one_text("SELECT sum(usage)::text FROM lit, yunbao.bucket_usage(s, '{\"[2026-01-01 00:00+00,2026-01-01 00:30+00)\"}')"), "2");
+        assert_eq!(one_text("SELECT sum(usage)::text FROM lit, yunbao.bucket_usage(s, '{\"[2026-01-01 00:00+00,2026-01-01 00:30+00)\"}', '2 hours')"), "2");
+        assert!(one_bool("SELECT bool_and(usage IS NULL) FROM lit, yunbao.bucket_usage_ranges(s, '{\"[2026-01-01 00:00+00,2026-01-01 00:30+00)\"}', '10 minutes', 'null')"));
     }
 
     pub const DST_POINTS_SQL: &str = "

@@ -1,0 +1,11 @@
+[32m[1m       Using[0m[39m [37m[1mPgConfig("pg19")[0m[39m and `pg_config` from [36m/usr/pgsql-19/bin/pg_config[39m
+[32m[1m    Building[0m[39m extension with features [36mpg19[39m
+[32m[1m     Running[0m[39m command [36m"/home/bunko/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/cargo" "rustc" "--lib" "--manifest-path" "/rustboy/2026/12/16/yunbao/yunbao/Cargo.toml" "--release" "--features" "pg19" "--no-default-features" "--message-format=json-render-diagnostics" "--" "-C" "link-arg=-Wl,--no-gc-sections"[39m
+   Compiling yunbao v0.3.0 (/rustboy/2026/12/16/yunbao/yunbao)
+    Finished `release` profile [optimized] target(s) in 4.79s
+[32m[1m  Installing[0m[39m extension
+[32m[1m     Copying[0m[39m control file to [36mtarget/release/yunbao-pg19/usr/pgsql-19/share/extension/yunbao.control[39m
+[32m[1m     Copying[0m[39m shared library to [36mtarget/release/yunbao-pg19/usr/pgsql-19/lib/yunbao.so[39m
+[32m[1m  Discovered[0m[39m [36m[1m54[0m[39m SQL entities: [36m[1m0[0m[39m schemas ([36m[1m0[0m[39m unique), [36m[1m50[0m[39m functions, [36m[1m3[0m[39m types, [36m[1m0[0m[39m enums, [36m[1m1[0m[39m sqls, [36m[1m0[0m[39m ords, [36m[1m0[0m[39m hashes, [36m[1m0[0m[39m aggregates, [36m[1m0[0m[39m triggers
+[32m[1m     Writing[0m[39m SQL entities to /rustboy/2026/12/16/yunbao/yunbao/target/release/yunbao-pg19/usr/pgsql-19/share/extension/yunbao--0.3.0.sql
+[32m[1m    Finished[0m[39m installing yunbao

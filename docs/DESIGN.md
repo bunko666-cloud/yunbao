@@ -312,12 +312,14 @@ yunbao.counter_agg(ts, value, policy text, epoch bigint, bucket tstzrange) → c
 ### 15.6 D10 on_gap
 ```sql
 bucket_usage(s, start, stop, width, max_gap DEFAULT NULL, on_gap text DEFAULT 'interpolate')
-bucket_usage(s, buckets tstzrange[], max_gap DEFAULT NULL, on_gap text DEFAULT 'interpolate')
+bucket_usage(s, buckets tstzrange[], max_gap DEFAULT NULL)                                  -- 同 v0.2，固定 'interpolate'
+bucket_usage_ranges(s, buckets tstzrange[], max_gap DEFAULT NULL, on_gap text DEFAULT 'interpolate')   -- v0.3 新增
 bucket_demand(s, start, stop, width DEFAULT '15 minutes', max_gap DEFAULT NULL, on_gap text DEFAULT 'interpolate')
 ```
 - 「跨缺口」= 和桶 (start, end) 重疊的讀數對中，有間隔 > max_gap 的（和 status 'gap' 同一個判定，但獨立計算，所以桶的 status 是 epoch_change 時也照樣判斷）。
 - 'interpolate'（預設）：同 v0.2，跨缺口的桶用內插值，總量守恆。
 - 'null'：跨缺口的桶 usage（demand）= NULL；status 仍然是依優先順序的那一個（通常是 'gap'）。加總不再等於總用量。
+- **實作時修正（2026-12-16 07:40）**：原設計把 on_gap 加在 bucket_usage(s, tstzrange[], …) 的第 4 個參數，實測（sql/36 第 1 次）發現這會讓 v0.2 最常見的格點寫法 bucket_usage(s, '2026-10-16 00:00+08', '2026-12-15 00:00+08', '15 minutes')（未加型別的文字常數）變成「函式不是唯一」的錯誤：兩個多載都有 4 個參數，PG 無法決定第 2 個文字常數是 timestamptz 還是 tstzrange[]。所以 tstzrange[] 版維持 v0.2 的 2–3 個參數，on_gap 改放在新函數 bucket_usage_ranges；結果欄位兩者相同。待謙哥確認名稱。
 - on_gap = 'null' 但 max_gap 是 NULL → ERROR（沒有門檻就沒有「缺口」，多半是寫錯）；其他字串 → ERROR；NULL → 'interpolate'。
 
 ### 15.7 D11 counter_series_agg 的時間戳對齊

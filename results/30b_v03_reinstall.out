@@ -1,0 +1,66 @@
+BEGIN
+時間: 0.100 ms
+SET
+時間: 0.046 ms
+SET
+時間: 0.020 ms
+SET
+時間: 0.033 ms
+SET
+時間: 0.023 ms
+空值顯示為 "[NULL]"。
+┌───────────────────────────────────────┬───────┐
+│              check_name               │ count │
+├───────────────────────────────────────┼───────┤
+│ tables using yunbao types (must be 0) │     0 │
+└───────────────────────────────────────┴───────┘
+(1 筆資料)
+
+時間: 1.478 ms
+DROP EXTENSION
+時間: 1.993 ms
+CREATE EXTENSION
+時間: 4.411 ms
+┌─────────────────┬─────────┬───────┐
+│       id        │ prokind │ count │
+├─────────────────┼─────────┼───────┤
+│ objects by kind │ a       │    15 │
+│ objects by kind │ f       │    57 │
+└─────────────────┴─────────┴───────┘
+(2 筆資料)
+
+時間: 0.857 ms
+┌─────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│         id          │                                                     oid                                                     │
+├─────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ bucket_usage family │ bucket_usage(counter_series_state,timestamp with time zone,timestamp with time zone,interval,interval,text) │
+│ bucket_usage family │ bucket_usage(counter_series_state,tstzrange[],interval)                                                     │
+│ bucket_usage family │ bucket_usage_ranges(counter_series_state,tstzrange[],interval,text)                                         │
+└─────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+(3 筆資料)
+
+時間: 0.845 ms
+SELECT 1
+時間: 0.681 ms
+┌──────────────────────────┬────────────────────────────────┬──────────┐
+│            id            │             shape              │   err    │
+├──────────────────────────┼────────────────────────────────┼──────────┤
+│ v0.2 literal call shapes │ grid 4 untyped literals        │ no error │
+│ v0.2 literal call shapes │ ranges 2 args literal          │ no error │
+│ v0.2 literal call shapes │ ranges 3 args literal          │ no error │
+│ v0.2 literal call shapes │ bucket_usage_ranges 4 literals │ no error │
+│ v0.2 literal call shapes │ bucket_demand 4 literals       │ no error │
+└──────────────────────────┴────────────────────────────────┴──────────┘
+(5 筆資料)
+
+時間: 0.965 ms
+┌──────────────────┬────────────────┐
+│        id        │ yunbao_version │
+├──────────────────┼────────────────┤
+│ yunbao_version() │ 0.3.0          │
+└──────────────────┴────────────────┘
+(1 筆資料)
+
+時間: 0.050 ms
+COMMIT
+時間: 0.807 ms
