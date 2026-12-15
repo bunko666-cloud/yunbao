@@ -28,3 +28,8 @@
 22. 07:14 D10 已決：on_gap 'interpolate'|'null'（待實作）；MANUAL_TODO 第 5 條 | 還原：git revert
 23. 07:17 D11 已決：snap／snap_tolerance（待實作）；MANUAL_TODO 第 6 條；VERIFICATION_LOG 記 cargo pgrx test 2 passed | 還原：git revert
 24. 07:24 D12 已決：兩版並存（待實作）；MANUAL_TODO 第 7 條 | 還原：git revert
+
+
+## 第三批（v0.3.0，2026-12-16 07:30 起，臺北時間；謙哥 07:07 核准）
+25. 07:26 cargo pgrx test pg19（v0.3，11 個 #[pg_test]）在 pgrx 自管 PG 19.0（~/.pgrx/19.0，自己的連接埠、暫存叢集）跑兩次：第 1 次 9 過 2 敗（測試斷言寫錯時區，不是程式錯；log logs/09_pgrx_test_v03_try1.log），第 2 次 11 過（logs/09_pgrx_test_v03_try2.log）。沒有碰系統 /usr/pgsql-19、沒有碰 yunbao01 | 舊：無 | 新：只在 yunbao/target/ 多出測試建置（可重建） | 還原：不需要
+26. 07:28 sudo 安裝 v0.3.0 到系統 PG 19（.so 先 cp 成 yunbao.so.new 再 mv，避免覆寫正在被載入的檔案；control 的 default_version 0.2.0 → 0.3.0；新增 yunbao--0.3.0.sql；0.1.0、0.2.0 的 sql 留著） | 舊：yunbao.so sha256 de5307ae…c4c5b、default_version 0.2.0（logs/10_install_v03_before.txt） | 新：yunbao.so 7b10c2b4…f8c85、yunbao--0.3.0.sql 6f9f6d0e…a1148（logs/10_install_v03_after.txt） | 還原：git 1f705b7 之前的 cb41c69 可重建 0.2.0（cargo pgrx package --pg-config /usr/pgsql-19/bin/pg_config）後 cp 回去，或 DROP EXTENSION 後 sudo rm 0.3.0 檔案並把 control 改回 0.2.0。未改 postgresql.conf、未設 shared_preload_libraries、未重啟

@@ -1,0 +1,6 @@
+2026-12-16 07:27:25 CST
+de5307ae4d347d20d55bc8fdfee76dae3e54f62f9a4b101778f0bdbac6ac4c5b  /usr/pgsql-19/lib/yunbao.so
+default_version = '0.2.0'
+.rw-r--r--. root root  15 KB Wed Dec 16 02:39:50 2026 /usr/pgsql-19/share/extension/yunbao--0.1.0.sql
+.rw-r--r--. root root  23 KB Wed Dec 16 02:53:34 2026 /usr/pgsql-19/share/extension/yunbao--0.2.0.sql
+.rw-r--r--. root root 228 B  Wed Dec 16 02:53:34 2026 /usr/pgsql-19/share/extension/yunbao.control

@@ -9,3 +9,4 @@
 | 5 | 2026-12-16 06:59 | 大缺口的兩種模式 | on_gap 'interpolate'（計費、對帳，總量守恆）與 'null'（畫圖、分析，避免把猜的值當真；加總不等於總用量）的使用時機；WHERE status = 'ok' 篩選 | D10 |
 | 6 | 2026-12-16 07:01 | 時間戳對齊 | 為什麼要對齊（實測 2.43 kWh vs 0.001 kWh）；date_bin 往下取整的陷阱；snap 與 snap_tolerance 的用法、超出容許範圍與同格點衝突的處理 | D11 |
 | 7 | 2026-12-16 07:02 | 兩版 time_bucket | time_bucket 與 time_bucket_rs 的選用表（預設 plpgsql，大量批次用 Rust）；兩版保證一致的方式 | D12 |
+| 8 | 2026-12-16 07:31 | explain(state) | yunbao.explain(counter_state／counter_series_state／series_state) 回 jsonb，時間依 session TimeZone 顯示成 ISO 文字；只給人看、不能匯回；狀態本身仍是 int8 微秒（D3）；counter_series_state 會列出全部讀數，大狀態請用 - 'points' 只看摘要 | D3 |

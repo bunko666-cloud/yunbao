@@ -31,3 +31,12 @@
 ## 2026-12-16 07:12 臺北：cargo pgrx test（D7）
 - 環境：pgrx 自管 PG 19.0（~/.pgrx/19.0/pgrx-install），cargo-pgrx 0.19.5
 - 結果：2 passed; 0 failed（含 tests::pg_t_arg_max_tie），18.60s；log：logs/08_pgrx_test.log
+
+
+## 第三批（v0.3.0，2026-12-16 臺北；設計見 DESIGN 第 15 節，測試清單見 TEST_LIST 第三批）
+
+| 時間（臺北） | 版本／commit | 項目 | 腳本 | 預期 | 實際 | 結果 | 輸出檔 |
+|---|---|---|---|---|---|---|---|
+| 2026-12-16 07:26 | 0.3.0／1f705b7 | T-X02 cargo pgrx test（第 1 輪） | cargo pgrx test pg19（pgrx 自管 PG 19.0） | 11 個 #[pg_test] 全過 | 11 passed、0 failed、6.14 s（第 1 次 9 過 2 敗：兩個測試的斷言寫死 UTC 時間，而測試叢集是 +08，屬測試寫錯；改成先 SET TimeZone='UTC' 並比對完整訊息後全過）；對照測試 t_tb_rs_grid（14,123×18 組不一致 0）、t_tb_rs_dst（8 個時區轉換點附近不一致 0）、t_tb_rs_errors_and_nulls（13 種錯誤訊息逐字相同）都在其中 | 通過 | logs/09_pgrx_test_v03_try2.log（try1 也留著） |
+| 2026-12-16 07:28 | 0.3.0／1f705b7 | T-V02 安裝 0.3.0 | sql/30 | extversion 0.3.0、新物件都在 | 0.3.0；聚合 15（v0.2 為 11，新增 counter_agg 5 參數、rollup 3 參數、quality_agg 5 參數、counter_series_agg 6 參數）、函數 56；新物件 explain×3、bucket_range、skipped_gaps、snap_outliers、time_bucket_rs、time_bucket_range_rs、yb_tz_transitions；bucket_usage／bucket_demand 多 on_gap 參數；yunbao01 沒有表用到 yunbao 型別（0） | 通過 | results/30_v03_install.out |
+| 2026-12-16 07:31 | 0.3.0／1f705b7 | T-E01 explain（D3） | sql/31 | 時間是 ISO timestamptz 文字且等於 accessor；其他欄位等於 accessor；v1 可 explain | counter_state（v2，帶桶）7 項檢查全 t（first/last 時間、delta、n、值、桶範圍、span）；first_ts 顯示 "2026-10-15T07:20:28+08:00"，session 改 UTC 時顯示 "2026-10-14T23:20:28+00:00"；v1 文字（06:55 的電表例子）可讀、bucket_range NULL；counter_series_state 3 點全列；snap 版 snapped 2、outliers 1（07:20:28 離格點 5 分 28 秒，超出 2 分）、23:59:00 → 隔天 00:00；series_state 正常。附註：06:55 我在聊天裡舉的 explain 範例時間寫錯了，845395228000000 其實是 2026-10-16 00:00:28+08，不是 10-15 07:20:28 | 通過 | results/31_explain.out |

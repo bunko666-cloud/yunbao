@@ -1,0 +1,96 @@
+BEGIN
+時間: 0.180 ms
+SET
+時間: 0.063 ms
+SET
+時間: 0.017 ms
+SET
+時間: 0.045 ms
+SET
+時間: 0.026 ms
+空值顯示為 "[NULL]"。
+┌───────────────────────────────────────┬───────┐
+│              check_name               │ count │
+├───────────────────────────────────────┼───────┤
+│ tables using yunbao types (must be 0) │     0 │
+└───────────────────────────────────────┴───────┘
+(1 筆資料)
+
+時間: 2.260 ms
+DROP EXTENSION
+時間: 5.239 ms
+CREATE EXTENSION
+時間: 6.551 ms
+┌─────────┬────────────┐
+│ extname │ extversion │
+├─────────┼────────────┤
+│ yunbao  │ 0.3.0      │
+└─────────┴────────────┘
+(1 筆資料)
+
+時間: 0.162 ms
+┌───────────────────────┬─────────┬───────┐
+│          id           │ prokind │ count │
+├───────────────────────┼─────────┼───────┤
+│ T-V02 objects by kind │ a       │    15 │
+│ T-V02 objects by kind │ f       │    56 │
+└───────────────────────┴─────────┴───────┘
+(2 筆資料)
+
+時間: 1.064 ms
+┌─────────────┬───────────────────────┐
+│     id      │        typname        │
+├─────────────┼───────────────────────┤
+│ T-V02 types │ _counter_series_state │
+│ T-V02 types │ _counter_state        │
+│ T-V02 types │ _series_state         │
+│ T-V02 types │ counter_series_state  │
+│ T-V02 types │ counter_state         │
+│ T-V02 types │ series_state          │
+└─────────────┴───────────────────────┘
+(6 筆資料)
+
+時間: 0.358 ms
+┌─────────────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────────┬─────────┬─────────────┐
+│                 id                  │                                                     obj                                                      │ prokind │ provolatile │
+├─────────────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────┼─────────────┤
+│ T-V02 new or changed public objects │ bucket_demand(counter_series_state,timestamp with time zone,timestamp with time zone,interval,interval,text) │ f       │ i           │
+│ T-V02 new or changed public objects │ bucket_range(counter_state)                                                                                  │ f       │ i           │
+│ T-V02 new or changed public objects │ bucket_usage(counter_series_state,timestamp with time zone,timestamp with time zone,interval,interval,text)  │ f       │ i           │
+│ T-V02 new or changed public objects │ bucket_usage(counter_series_state,tstzrange[],interval,text)                                                 │ f       │ i           │
+│ T-V02 new or changed public objects │ counter_agg(timestamp with time zone,double precision)                                                       │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_agg(timestamp with time zone,double precision,text)                                                  │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_agg(timestamp with time zone,double precision,text,bigint)                                           │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_agg(timestamp with time zone,double precision,text,bigint,tstzrange)                                 │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_series_agg(timestamp with time zone,double precision)                                                │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_series_agg(timestamp with time zone,double precision,text)                                           │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_series_agg(timestamp with time zone,double precision,text,bigint)                                    │ a       │ i           │
+│ T-V02 new or changed public objects │ counter_series_agg(timestamp with time zone,double precision,text,bigint,interval,interval)                  │ a       │ i           │
+│ T-V02 new or changed public objects │ explain(counter_series_state)                                                                                │ f       │ s           │
+│ T-V02 new or changed public objects │ explain(counter_state)                                                                                       │ f       │ s           │
+│ T-V02 new or changed public objects │ explain(series_state)                                                                                        │ f       │ s           │
+│ T-V02 new or changed public objects │ quality_agg(timestamp with time zone,double precision,interval,double precision)                             │ a       │ i           │
+│ T-V02 new or changed public objects │ quality_agg(timestamp with time zone,double precision,interval,double precision,text)                        │ a       │ i           │
+│ T-V02 new or changed public objects │ rollup(counter_state)                                                                                        │ a       │ i           │
+│ T-V02 new or changed public objects │ rollup(counter_state,text,text)                                                                              │ a       │ i           │
+│ T-V02 new or changed public objects │ skipped_gaps(counter_state)                                                                                  │ f       │ i           │
+│ T-V02 new or changed public objects │ snap_outliers(counter_series_state)                                                                          │ f       │ i           │
+│ T-V02 new or changed public objects │ time_bucket(interval,timestamp with time zone,timestamp with time zone,text)                                 │ f       │ s           │
+│ T-V02 new or changed public objects │ time_bucket_range(interval,timestamp with time zone,timestamp with time zone,text)                           │ f       │ s           │
+│ T-V02 new or changed public objects │ time_bucket_range_rs(interval,timestamp with time zone,timestamp with time zone,text)                        │ f       │ s           │
+│ T-V02 new or changed public objects │ time_bucket_rs(interval,timestamp with time zone,timestamp with time zone,text)                              │ f       │ s           │
+│ T-V02 new or changed public objects │ yb_tz_transitions(text,timestamp with time zone,timestamp with time zone)                                    │ f       │ s           │
+└─────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────────┴─────────┴─────────────┘
+(26 筆資料)
+
+時間: 0.508 ms
+┌────────────────────────┬────────────────┐
+│           id           │ yunbao_version │
+├────────────────────────┼────────────────┤
+│ T-V02 yunbao_version() │ 0.3.0          │
+└────────────────────────┴────────────────┘
+(1 筆資料)
+
+時間: 0.060 ms
+COMMIT
+時間: 0.698 ms
