@@ -44,3 +44,28 @@
 | T-B05 | TOU 時段 A vs 純 SQL、vs 真值 | sql/23：80 台乾淨電表、204 個實例 | 實際 ts vs 純 SQL 方法 d < 1e-6；名目 ts、邊界讀數齊全 vs 真值 ≤ 0.001；每台加總 = delta |
 | T-B06 | 空實例不會消失 | sql/23 | 列數 = 實例 × 電表，usage 無 NULL |
 | T-B07 | 15 分鐘需量 | sql/23 | 前後讀數齊全的區塊 vs 真值 ≤ 0.005 kW；實際 ts vs 純 SQL < 1e-6 |
+
+
+## 第三批（v0.3.0，2026-12-16 07:30 起；設計見 DESIGN 第 15 節）
+
+| ID | 測什麼 | 怎麼測（腳本） | 通過條件 |
+|---|---|---|---|
+| T-V02 | 安裝 0.3.0 | sql/30：DROP + CREATE EXTENSION VERSION '0.3.0'；列物件 | extversion 0.3.0；新物件都在（explain×3、quality_agg 5 參數、rollup 3 參數、counter_agg 5 參數、counter_series_agg 6 參數、snap_outliers、time_bucket_rs、time_bucket_range_rs） |
+| T-E01 | explain（D3） | sql/31：counter_state（v2 有桶、v1 文字匯入）、counter_series_state（有／沒有對齊）、series_state | 時間是 ISO timestamptz 文字且等於 first_time()/last_time()；其他欄位等於 accessor；v1 狀態可 explain |
+| T-Q03 | spike_mode 手算（D4） | sql/32：每 15 分讀數、中間離線 2 小時後補回一筆較大的正常差值；另一組真的突波 | delta 模式判成 spike、rate 模式不判；真突波兩種都判；rate 數值＝差值÷小時；未知 mode、同組不一致 → ERROR |
+| T-Q04 | spike_mode 電表與平行 | sql/32：100 台 quality_agg delta 模式 vs v0.2 結果（spikes 4、dips 6、unexplained 10）；rate 模式 vs 純 SQL 同規則；強制平行 vs 關閉平行 | delta 與 v0.2 相同；rate 與純 SQL 不一致 0；平行 md5 相同 |
+| T-C13 | rollup 重疊訊息（D5） | sql/33：部分重疊兩段 | ERROR，訊息含兩段的起訖時間 |
+| T-C14 | skip_identical（D5） | sql/33：同一天狀態插入兩次、三次（批次重跑）；部分重疊；同時間不同內容 | 重複只算一次，結果等於沒有重複；後兩者仍 ERROR |
+| T-C15 | 桶範圍手算（D6） | sql/34：v2 格式、v1 文字可讀、讀數超出桶 → ERROR、'[]' 桶 → ERROR；相鄰 = 不帶桶的結果；不相鄰 error／bridge／skip 的手算值 | 全部等於手算值 |
+| T-C16 | TOU A／B／C（D6） | sql/34：80 台乾淨電表，每個時段實例一個帶桶範圍的狀態，依（電表、時段）全窗口 rollup | 預設 ERROR；bridge = v0.2 不帶桶的 rollup（差 0，倍數重現 1.80／10.80／2.49）；skip = 各實例 delta 相加（差 < 1e-6）；閉區間＋名目時間的 skip vs 真值：邊界讀數齊全的格子誤差 ≤ 0.001×實例數 |
+| T-C17 | rollup 新參數平行 | sql/34：強制平行 vs 關閉平行（gap 'skip'） | md5 相同 |
+| T-B08 | epoch_change 手算（D9） | sql/35：換表空窗跨兩個桶 | status、unknown_seconds、usage 等於手算；優先順序 no_data > epoch_change > gap > partial > ok |
+| T-B09 | 換表電表（D9） | sql/35：10 台換表電表，15 分格點 | epoch_change 桶 = 純 SQL 找出的換表步所在桶；unknown_seconds 總和 = 換表步重疊秒數；Σusage = delta(counter_agg epoch) |
+| T-B10 | on_gap（D10） | sql/35：手算＋100 台；interpolate vs null | interpolate：每台 Σusage = delta（差 < 1e-6）；null：NULL 的桶 = 純 SQL 算出的跨缺口桶（不一致 0）；status 兩種模式相同；demand 同規則；錯誤參數 ERROR |
+| T-S01 | snap 手算（D11） | sql/36：10:14:58 → 10:15；容許範圍外保留並計數；同格同值合併；同格不同值 ERROR；參數錯誤 | 全部等於手算值 |
+| T-S02 | snap vs T-B05 | sql/36：80 台乾淨電表 TOU A，snap 15 分、容許 2 分 | 對齊後時間 = 名目時間（不一致 0）；usage vs 名目時間結果差 0；vs 真值（齊全）≤ 0.001 kWh；實際時間戳仍為 2.43 kWh |
+| T-T05 | time_bucket_rs 格點對照（D12） | sql/37：14,123 點 × 3 時區 × 6 寬度，Rust vs plpgsql（起點與區間） | 不一致 0 |
+| T-T06 | 日光節約轉換日對照（D12） | sql/37：8 個時區轉換點 ±36 小時、6 種寬度、預設與自訂 origin | 不一致 0 |
+| T-T07 | 錯誤與 NULL（D12） | sql/37 | 和 plpgsql 版同樣報錯（訊息相同）、同樣回 NULL |
+| T-X02 | cargo pgrx test | cargo pgrx test pg19：既有 2 個＋新增邊界測試（序列化往返、v1/v2 混用、錯誤訊息、time_bucket_rs 對照） | 全部通過 |
+| T-G01 | v0.2 腳本回歸 | 重跑 sql/11、13、18、22、23（輸出另存 *.v03.out） | 與 v0.2 結果相同；預期差異只有 "v":2 與 status 優先順序（partial 且跨缺口的桶改標 gap） |
