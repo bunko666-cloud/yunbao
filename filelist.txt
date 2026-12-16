@@ -35,3 +35,4 @@ tmp/32_quality_rate.try1_dip_exactly_at_threshold.out   T-Q03 第 1 次（測試
 tmp/34_rollup_gap_tou.try1_group_by_literal_script_error.out   sql/34 第 1 次（我的腳本錯，已 ROLLBACK）
 tmp/36_snap.try1_bucket_usage_ambiguous.out        sql/36 第 1 次（發現 bucket_usage 多載不唯一）
 tmp/37_time_bucket_rs.try1_apia_null_and_untranslated_msgs.out   sql/37 第 1 次（發現阿皮亞 NULL 與未翻譯訊息）
+docs/SCENARIOS.md  應用情境清單草稿（9 個情境：故事、陷阱、函式、示範資料、驗證、狀態；總表、建議順序、API 觀察；待謙哥討論）

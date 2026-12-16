@@ -1,0 +1,8 @@
+docs/ 檔案清單（雲豹，2026-12-16 臺北）
+DESIGN.md              設計文件（內部草案）
+TEST_LIST.md           測試清單
+VERIFICATION_LOG.md    驗證紀錄
+MANUAL_TODO.md         使用手冊待寫重點清單
+PERF_PLAN_time_bucket.md  time_bucket 效能測試計畫（只是計畫，未執行）
+SCENARIOS.md           應用情境清單草稿（待謙哥討論）
+filelist.txt           本檔
