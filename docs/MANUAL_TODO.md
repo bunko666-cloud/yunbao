@@ -17,3 +17,4 @@
 | 13 | 2026-12-16 07:53 | 兩版 time_bucket（補充） | time_bucket_rs／time_bucket_range_rs 參數、NULL、錯誤（含翻譯後的訊息）與 plpgsql 版完全相同；時區只問 PG，不帶自己的時區資料；三條路（無轉換整數運算／有轉換查表＋危險區問 PG／不規則逐筆問 PG）；yb_tz_transitions(tz, from, to) 可以看某段時間的轉換表與走哪條路（例：柏林一年兩端偏移相同但有 2 個轉換）；不存在的當地日（阿皮亞 2011-12-30）配非午夜 origin 時兩版都回空範圍、time_bucket 回 NULL | D12 |
 | 14 | 2026-12-16 07:53 | bucket_usage_ranges | 範圍清單要用 on_gap 時用 bucket_usage_ranges(s, buckets, max_gap, on_gap)；bucket_usage(s, buckets, max_gap) 維持 v0.2 寫法（固定 'interpolate'）；原因：PG 多載解析遇到未加型別的文字常數會「不是唯一」；結果欄位兩者相同，含 unknown_seconds | D10 |
 | 15 | 2026-12-16 07:53 | snap 的位置參數 | counter_series_agg(ts, value, policy, epoch, snap, snap_tolerance) 只能用位置參數（聚合不支援具名），例：counter_series_agg(ts, kwh, 'reset', NULL, '15 minutes', '2 minutes')；兩個都 NULL = 不對齊 | D11 |
+| 16 | 2026-12-16 10:55 | D13 命名 | `bucket_usage_ranges` 是範圍清單搭配 `on_gap` 的名稱；`time_bucket`（plpgsql）是主名稱與參考答案，`time_bucket_rs` 保留作 Rust 交叉比對 | D13 |

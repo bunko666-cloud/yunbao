@@ -356,3 +356,10 @@ yunbao.time_bucket_range_rs(width interval, ts timestamptz, origin timestamptz D
   - 轉換日附近：每個時區、每個轉換點前後 ±36 小時每 7 分 30 秒取點（再加 ±1 秒、±1 微秒的點），寬度 15 分、1 小時、1 天、1 週、1 月、'2 days 12 hours'，預設 origin 與自訂 origin 各一。時區：Asia/Taipei（含 1974–1975 日光節約）、Europe/Berlin、America/New_York、Australia/Sydney（南半球）、Australia/Lord_Howe（30 分鐘日光節約）、Pacific/Apia（2011-12-30 整天跳過）、Africa/Casablanca（齋月）、UTC。
   - 錯誤訊息與 NULL 規則和 plpgsql 版相同。
 - 效能：**不在本次測**。計畫寫在 docs/PERF_PLAN_time_bucket.md，等謙哥討論後才跑。
+
+## 16. D13 命名（2026-12-16 10:55 臺北，謙哥同意；2026-12-16 20:15 寫入）
+
+- `bucket_usage_ranges`：範圍清單要指定 `on_gap` 時使用 `bucket_usage_ranges(s, buckets, max_gap, on_gap)`。`bucket_usage(s, buckets, max_gap)` 維持 v0.2 的參數個數，固定 `'interpolate'`。
+- `time_bucket`：plpgsql 版是主名稱，也是參考答案。
+- `time_bucket_rs`：Rust 版，保留作交叉比對，不當主名稱。
+
