@@ -1,0 +1,21 @@
+scenarios/s1-snap/ 檔案清單（雲豹情境 S1「抄表時間不整齊」底稿，rocky2，2026-12-16 臺北）
+底稿.md        S1 內部底稿（不發佈）：問題與天真寫法誤差、雲豹 snap 做法、手算與純 SQL 驗證、API 不順手處、發行版筆記
+filelist.txt   本檔
+sql/           驗證腳本（BEGIN; SET LOCAL statement_timeout '300s' / temp_file_limit '1GB'; … COMMIT;）
+  01_naive.sql            天真寫法：15 分／小時／日 GROUP BY max−min、lag 差值，對照產生器真值（80 台乾淨電表）
+  02_yunbao.sql           雲豹 snap 15 分／容許 2 分 + bucket_usage（15 分／小時／日）對照真值、名目時間、原始時間戳
+  03_hand.sql             手算小資料 9 筆：對齊、outlier、同值合併、衝突 ERROR、參數錯誤、格點起點
+  04_plain_crosscheck.sql 純 SQL（reset 步驟規則累計 + 名目時間內插）對照雲豹 snap，100 台
+sql/filelist.txt
+results/       成功執行的 psql 輸出：01_naive.out、02_yunbao.out、03_hand.out、04_plain_crosscheck.out
+results/filelist.txt
+logs/          長指令紀錄（本次沒有長指令，空目錄）
+tmp/           暫存與失敗輸出（工作結束後一次整理，目前未刪）
+  00_inspect.*、01_data.*            結構與資料探查
+  01_naive.run1_timeout_correlated_exists.out   01 第 1 次：相關子查詢逾時
+  01_naive.run2_timeout_sed_did_not_match.out   01 第 2 次：sed 修改未生效，再次逾時
+  03_hand.run1_groupby_bug.out、03_hand.run2_agg_in_scalar_subquery.out  03 第 1、2 次失敗
+  04_plain_crosscheck.run1_plain_reset_rule_bug.out  04 第 1 次：對照 SQL 的 reset 規則寫錯
+  02_diag.*、03_dirty_diag.*、04_dirty_diag.*、05_null_diag.*、06_null_diag2.*  診斷查詢（08:28 另存輸出）
+  diag_time.txt  診斷輸出另存的時間
+tmp/filelist.txt

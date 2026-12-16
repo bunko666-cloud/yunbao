@@ -1,0 +1,2 @@
+sql/ 檔案清單
+01_naive.sql 02_yunbao.sql 03_hand.sql 04_plain_crosscheck.sql（說明見 ../filelist.txt）
