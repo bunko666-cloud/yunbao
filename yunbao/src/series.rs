@@ -83,7 +83,10 @@ fn resample(
     let linear = match method.trim().to_ascii_lowercase().as_str() {
         "locf" => false,
         "linear" => true,
-        other => error!("yunbao: unknown resample method \"{other}\" (expected 'locf' or 'linear')"),
+        other => crate::points::error_hint(
+            format!("yunbao: unknown resample method \"{other}\" (expected 'locf' or 'linear')"),
+            "Use method 'locf' or 'linear'.",
+        ),
     };
     let step_us = interval_us(&step, "step");
     if step_us <= 0 {

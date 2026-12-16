@@ -4,9 +4,22 @@
 use pgrx::prelude::*;
 use pgrx::{pg_sys, Internal, PgMemoryContexts};
 
+/// Raise an ERROR that also sets the PostgreSQL HINT field (English hints, 2026-12-16 decision).
+pub fn error_hint(message: impl Into<String>, hint: impl Into<String>) -> ! {
+    pg_sys::panic::ErrorReport::new(
+        pg_sys::errcodes::PgSqlErrorCode::ERRCODE_INTERNAL_ERROR,
+        message.into(),
+        "yunbao",
+    )
+    .set_hint(hint.into())
+    .report(pg_sys::elog::PgLogLevel::ERROR);
+    unreachable!()
+}
+
+
 pub const POLICY_RESET: u8 = 1;
 pub const POLICY_IGNORE: u8 = 2;
-const SER_VERSION: u8 = 2; // v0.3: + spike_mode, snap, bucket
+const SER_VERSION: u8 = 3; // + rollover settings
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pt {
@@ -27,6 +40,91 @@ pub struct PointsState {
     pub snap: Option<(i64, i64)>,
     /// counter_agg bucket range (D6): [start, end) in us
     pub bucket: Option<(i64, i64)>,
+    /// rollover settings, absent when rollover is off
+    pub rollover: Option<Rollover>,
+}
+
+/// Meter rollover rule. Distances are supplied by the caller; there is no billing default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rollover {
+    pub max: f64,
+    pub step: f64,
+    pub near_max: f64,
+    pub near_zero: f64,
+}
+
+/// Parse rollover arguments.
+/// rollover_max NULL turns rollover off, and the other three must then be NULL.
+/// When rollover_max is set, rollover_near_max and rollover_near_zero are required.
+/// rollover_step defaults to 1.
+pub fn parse_rollover(
+    max: Option<f64>,
+    step: Option<f64>,
+    near_max: Option<f64>,
+    near_zero: Option<f64>,
+) -> Option<Rollover> {
+    if max.is_none() {
+        if step.is_some() || near_max.is_some() || near_zero.is_some() {
+            crate::points::error_hint(
+                "yunbao: rollover_step, rollover_near_max and rollover_near_zero require rollover_max",
+                "Set rollover_max to the meter's maximum reading, or leave all rollover arguments NULL.",
+            );
+        }
+        return None;
+    }
+    let max = max.unwrap();
+    if !max.is_finite() || max <= 0.0 {
+        crate::points::error_hint(
+            format!("yunbao: invalid rollover_max {max} (must be a finite number > 0)"),
+            "rollover_max is the meter's maximum reading, for example 99999 for a five-digit meter.",
+        );
+    }
+    let step = step.unwrap_or(1.0);
+    if !step.is_finite() || step <= 0.0 {
+        crate::points::error_hint(
+            format!("yunbao: invalid rollover_step {step} (must be a finite number > 0)"),
+            "Use rollover_step 1 for an integer meter, or the smallest increment for a fractional meter.",
+        );
+    }
+    let (Some(near_max), Some(near_zero)) = (near_max, near_zero) else {
+        crate::points::error_hint(
+            "yunbao: rollover_max requires rollover_near_max and rollover_near_zero",
+            "Pass rollover_near_max and rollover_near_zero. A decrease is a rollover only when the previous reading is within rollover_near_max of rollover_max and the next reading is within rollover_near_zero of 0.",
+        );
+    };
+    if !near_max.is_finite() || near_max < 0.0 {
+        crate::points::error_hint(
+            format!("yunbao: invalid rollover_near_max {near_max} (must be a finite number >= 0)"),
+            "rollover_near_max is the allowed distance below rollover_max.",
+        );
+    }
+    if !near_zero.is_finite() || near_zero < 0.0 {
+        crate::points::error_hint(
+            format!("yunbao: invalid rollover_near_zero {near_zero} (must be a finite number >= 0)"),
+            "rollover_near_zero is the allowed distance above 0.",
+        );
+    }
+    Some(Rollover { max, step, near_max, near_zero })
+}
+
+pub fn check_rollover_reading(v: f64, r: Option<Rollover>, ts: i64) {
+    if let Some(r) = r {
+        if v > r.max {
+            crate::points::error_hint(
+                format!("yunbao: reading {v} at {} is above rollover_max {}", ts_text(ts), r.max),
+                "rollover_max is the meter's maximum reading. Correct the reading or rollover_max.",
+            );
+        }
+    }
+}
+
+/// Same epoch and reading decreased, previous reading near the maximum, next reading near 0.
+pub fn is_rollover(prev: f64, cur: f64, r: Rollover) -> bool {
+    cur < prev && prev >= r.max - r.near_max && cur <= r.near_zero
+}
+
+pub fn rollover_usage(prev: f64, cur: f64, r: Rollover) -> f64 {
+    (r.max - prev) + r.step + cur
 }
 
 /// Group-constant options added in v0.3 (all optional).
@@ -35,6 +133,7 @@ pub struct Extra {
     pub mode: Option<u8>,
     pub snap: Option<(i64, i64)>,
     pub bucket: Option<(i64, i64)>,
+    pub rollover: Option<Rollover>,
 }
 
 /// [start, end) bounds of a finite, non-empty, lower-inclusive / upper-exclusive tstzrange.
@@ -67,7 +166,10 @@ pub fn parse_policy(p: &str) -> u8 {
     match p.trim().to_ascii_lowercase().as_str() {
         "reset" => POLICY_RESET,
         "ignore" => POLICY_IGNORE,
-        other => error!("yunbao: unknown counter policy \"{other}\" (expected 'reset' or 'ignore')"),
+        other => error_hint(
+            format!("yunbao: unknown counter policy \"{other}\" (expected 'reset' or 'ignore')"),
+            "Use policy 'reset' or 'ignore'.",
+        ),
     }
 }
 
@@ -191,6 +293,8 @@ pub unsafe fn push_ex(
         set_once_fmt(&mut s.mode, ex.mode, "spike_mode", fmt_mode);
         set_once_fmt(&mut s.snap, ex.snap, "snap / snap_tolerance", fmt_snap);
         set_once_fmt(&mut s.bucket, ex.bucket, "bucket", fmt_bucket);
+        set_once(&mut s.rollover, ex.rollover, "rollover");
+        check_rollover_reading(v, s.rollover, ts);
         s.pts.push(Pt { ts, v, epoch });
     });
     st
@@ -225,6 +329,7 @@ fn yb_points_combine(a: Option<Internal>, b: Option<Internal>, fcinfo: pg_sys::F
                 set_once_fmt(&mut s.mode, bs.mode, "spike_mode", fmt_mode);
                 set_once_fmt(&mut s.snap, bs.snap, "snap / snap_tolerance", fmt_snap);
                 set_once_fmt(&mut s.bucket, bs.bucket, "bucket", fmt_bucket);
+                set_once(&mut s.rollover, bs.rollover, "rollover");
                 s.pts.extend_from_slice(&bs.pts);
                 return;
             }
@@ -251,6 +356,12 @@ pub fn encode(s: &PointsState) -> Vec<u8> {
     let (bs, be) = s.bucket.unwrap_or((0, 0));
     o.extend(bs.to_le_bytes());
     o.extend(be.to_le_bytes());
+    o.push(s.rollover.is_some() as u8);
+    let r = s.rollover.unwrap_or(Rollover { max: 0.0, step: 0.0, near_max: 0.0, near_zero: 0.0 });
+    o.extend(r.max.to_le_bytes());
+    o.extend(r.step.to_le_bytes());
+    o.extend(r.near_max.to_le_bytes());
+    o.extend(r.near_zero.to_le_bytes());
     o.extend((s.pts.len() as u64).to_le_bytes());
     for p in &s.pts {
         o.extend(p.ts.to_le_bytes());
@@ -296,6 +407,8 @@ pub fn decode(b: &[u8]) -> PointsState {
     let (sg, st) = (c.i64(), c.i64());
     let has_bucket = c.u8() == 1;
     let (bs, be) = (c.i64(), c.i64());
+    let has_roll = c.u8() == 1;
+    let (rmax, rstep, rnear_max, rnear_zero) = (c.f64(), c.f64(), c.f64(), c.f64());
     let n = c.u64() as usize;
     if n.checked_mul(25).map_or(true, |need| need > b.len()) {
         error!("yunbao: corrupt serialized state (bad length)");
@@ -316,6 +429,11 @@ pub fn decode(b: &[u8]) -> PointsState {
         mode: if mode == 0 { None } else { Some(mode) },
         snap: if has_snap { Some((sg, st)) } else { None },
         bucket: if has_bucket { Some((bs, be)) } else { None },
+        rollover: if has_roll {
+            Some(Rollover { max: rmax, step: rstep, near_max: rnear_max, near_zero: rnear_zero })
+        } else {
+            None
+        },
     }
 }
 

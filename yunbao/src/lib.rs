@@ -38,6 +38,11 @@ CREATE AGGREGATE counter_agg(ts timestamptz, value double precision, policy text
     SFUNC = yb_counter_trans_peb, STYPE = internal, FINALFUNC = yb_counter_final,
     COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
     DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
+
+CREATE AGGREGATE counter_agg(ts timestamptz, value double precision, policy text, epoch bigint, bucket tstzrange, rollover_max double precision, rollover_step double precision, rollover_near_max double precision, rollover_near_zero double precision) (
+    SFUNC = yb_counter_trans_roll, STYPE = internal, FINALFUNC = yb_counter_final,
+    COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
+    DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
 CREATE AGGREGATE rollup(counter_state, on_overlap text, gap text) (
     SFUNC = yb_counter_rollup_trans2, STYPE = internal, FINALFUNC = yb_counter_rollup_final,
     COMBINEFUNC = yb_counter_rollup_combine, SERIALFUNC = yb_counter_rollup_serial,
@@ -91,11 +96,16 @@ CREATE AGGREGATE counter_series_agg(ts timestamptz, value double precision, poli
     SFUNC = yb_counter_series_trans_snap, STYPE = internal, FINALFUNC = yb_counter_series_final,
     COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
     DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
+
+CREATE AGGREGATE counter_series_agg(ts timestamptz, value double precision, policy text, epoch bigint, snap interval, snap_tolerance interval, rollover_max double precision, rollover_step double precision, rollover_near_max double precision, rollover_near_zero double precision) (
+    SFUNC = yb_counter_series_trans_roll, STYPE = internal, FINALFUNC = yb_counter_series_final,
+    COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
+    DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
 -- bucket_usage(s, tstzrange[], max_gap) keeps the v0.2 arity: a 4-argument tstzrange[] overload would make the common
 -- grid call bucket_usage(s, '...', '...', '15 minutes') with untyped literals ambiguous. on_gap for a range list: bucket_usage_ranges.
 CREATE FUNCTION bucket_usage_ranges(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL, on_gap text DEFAULT 'interpolate')
 RETURNS TABLE (idx int, bucket_start timestamptz, bucket_end timestamptz, usage double precision,
-               readings bigint, max_span_seconds double precision, unknown_seconds double precision, status text)
+               readings bigint, max_span_seconds double precision, unknown_seconds double precision, rollover_count bigint, status text)
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT * FROM yunbao.yb_bucket_usage_arrays(s,
     ARRAY(SELECT CASE WHEN isempty(b) OR lower_inf(b) THEN NULL ELSE lower(b) END FROM unnest(buckets) WITH ORDINALITY u(b, o) ORDER BY o),
@@ -104,7 +114,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
 $$;
 CREATE FUNCTION bucket_usage(s counter_series_state, buckets tstzrange[], max_gap interval DEFAULT NULL)
 RETURNS TABLE (idx int, bucket_start timestamptz, bucket_end timestamptz, usage double precision,
-               readings bigint, max_span_seconds double precision, unknown_seconds double precision, status text)
+               readings bigint, max_span_seconds double precision, unknown_seconds double precision, rollover_count bigint, status text)
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT * FROM yunbao.bucket_usage_ranges(s, buckets, max_gap, 'interpolate')
 $$;

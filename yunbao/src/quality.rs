@@ -37,7 +37,10 @@ fn parse_mode(m: Option<&str>) -> u8 {
         None => MODE_DELTA,
         Some(x) if x == "delta" => MODE_DELTA,
         Some(x) if x == "rate" => MODE_RATE,
-        Some(x) => error!("yunbao: unknown spike_mode \"{x}\" (expected 'delta' or 'rate')"),
+        Some(x) => crate::points::error_hint(
+            format!("yunbao: unknown spike_mode \"{x}\" (expected 'delta' or 'rate')"),
+            "Use spike_mode 'delta' or 'rate'.",
+        ),
     }
 }
 

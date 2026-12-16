@@ -7,7 +7,7 @@ use pgrx::{pg_sys, Internal, PgMemoryContexts};
 use serde::{Deserialize, Serialize};
 
 /// v0.3: version 2 adds bucket_start / bucket_end / skipped_gaps. Version 1 is still readable.
-pub const STATE_VERSION: u32 = 2;
+pub const STATE_VERSION: u32 = 3;
 
 /// Public, versioned counter summary. Text form is JSON (see DESIGN.md section 9 and 15.4).
 #[allow(non_camel_case_types)]
@@ -31,6 +31,32 @@ pub struct counter_state {
     pub bucket_end: Option<i64>,
     #[serde(default)]
     pub skipped_gaps: i64,
+    #[serde(default)]
+    pub rollover_count: i64,
+    #[serde(default)]
+    pub rollover_max: Option<f64>,
+    #[serde(default)]
+    pub rollover_step: Option<f64>,
+    #[serde(default)]
+    pub rollover_near_max: Option<f64>,
+    #[serde(default)]
+    pub rollover_near_zero: Option<f64>,
+}
+
+fn rollover_of(cs: &counter_state) -> Option<Rollover> {
+    cs.rollover_max.map(|max| Rollover {
+        max,
+        step: cs.rollover_step.unwrap_or(1.0),
+        near_max: cs.rollover_near_max.unwrap_or(0.0),
+        near_zero: cs.rollover_near_zero.unwrap_or(0.0),
+    })
+}
+
+fn same_rollover(a: &counter_state, b: &counter_state) -> bool {
+    a.rollover_max == b.rollover_max
+        && a.rollover_step == b.rollover_step
+        && a.rollover_near_max == b.rollover_near_max
+        && a.rollover_near_zero == b.rollover_near_zero
 }
 
 /// One step between consecutive points (also used between rolled-up states).
@@ -42,6 +68,16 @@ fn step(cs: &mut counter_state, policy: u8, pv: f64, pe: Option<i64>, cv: f64, c
     let d = cv - pv;
     if d >= 0.0 {
         cs.delta += d;
+    } else if let Some(r) = rollover_of(cs) {
+        if is_rollover(pv, cv, r) {
+            cs.delta += rollover_usage(pv, cv, r);
+            cs.rollover_count += 1;
+            return;
+        }
+        cs.drops += 1;
+        if policy == POLICY_RESET {
+            cs.delta += cv;
+        }
     } else {
         cs.drops += 1;
         if policy == POLICY_RESET {
@@ -50,7 +86,7 @@ fn step(cs: &mut counter_state, policy: u8, pv: f64, pe: Option<i64>, cv: f64, c
     }
 }
 
-pub fn summarize(pts: &[Pt], policy: u8, bucket: Option<(i64, i64)>) -> Option<counter_state> {
+pub fn summarize(pts: &[Pt], policy: u8, bucket: Option<(i64, i64)>, rollover: Option<Rollover>) -> Option<counter_state> {
     let s = sort_dedup(pts, true);
     let p = &s.pts;
     if p.is_empty() {
@@ -87,7 +123,17 @@ pub fn summarize(pts: &[Pt], policy: u8, bucket: Option<(i64, i64)>) -> Option<c
         bucket_start: bucket.map(|b| b.0),
         bucket_end: bucket.map(|b| b.1),
         skipped_gaps: 0,
+        rollover_count: 0,
+        rollover_max: rollover.map(|r| r.max),
+        rollover_step: rollover.map(|r| r.step),
+        rollover_near_max: rollover.map(|r| r.near_max),
+        rollover_near_zero: rollover.map(|r| r.near_zero),
     };
+    if let Some(r) = rollover {
+        for x in p {
+            check_rollover_reading(x.v, Some(r), x.ts);
+        }
+    }
     for w in p.windows(2) {
         step(&mut cs, policy, w[0].v, w[0].epoch, w[1].v, w[1].epoch);
     }
@@ -135,11 +181,36 @@ fn yb_counter_trans_peb(
     unsafe { push_ex(state, fcinfo, "counter_agg", ts, value, epoch, pol, None, None, ex) }
 }
 
+/// counter_agg(..., rollover_max, rollover_step, rollover_near_max, rollover_near_zero).
+#[pg_extern(immutable, parallel_safe)]
+#[allow(clippy::too_many_arguments)]
+fn yb_counter_trans_roll(
+    state: Option<Internal>,
+    ts: Option<TimestampWithTimeZone>,
+    value: Option<f64>,
+    policy: Option<&str>,
+    epoch: Option<i64>,
+    bucket: Option<Range<TimestampWithTimeZone>>,
+    rollover_max: Option<f64>,
+    rollover_step: Option<f64>,
+    rollover_near_max: Option<f64>,
+    rollover_near_zero: Option<f64>,
+    fcinfo: pg_sys::FunctionCallInfo,
+) -> Internal {
+    let pol = Some(policy.map(parse_policy).unwrap_or(POLICY_RESET));
+    let ex = Extra {
+        bucket: bucket.as_ref().map(|r| bucket_bounds(r, "bucket")),
+        rollover: parse_rollover(rollover_max, rollover_step, rollover_near_max, rollover_near_zero),
+        ..Extra::default()
+    };
+    unsafe { push_ex(state, fcinfo, "counter_agg", ts, value, epoch, pol, None, None, ex) }
+}
+
 #[pg_extern(immutable, parallel_safe)]
 fn yb_counter_final(state: Option<Internal>) -> Option<counter_state> {
     let st = state?;
     let s = unsafe { st.get::<PointsState>() }?;
-    summarize(&s.pts, s.policy.unwrap_or(POLICY_RESET), s.bucket)
+    summarize(&s.pts, s.policy.unwrap_or(POLICY_RESET), s.bucket, s.rollover)
 }
 
 // ---- rollup -----------------------------------------------------------------
@@ -163,7 +234,10 @@ pub fn parse_on_overlap(s: Option<&str>) -> u8 {
         None => OVERLAP_ERROR,
         Some(x) if x == "error" => OVERLAP_ERROR,
         Some(x) if x == "skip_identical" => OVERLAP_SKIP_IDENTICAL,
-        Some(x) => error!("yunbao: unknown on_overlap \"{x}\" (expected 'error' or 'skip_identical')"),
+        Some(x) => crate::points::error_hint(
+            format!("yunbao: unknown on_overlap \"{x}\" (expected 'error' or 'skip_identical')"),
+            "Use on_overlap 'error' or 'skip_identical'.",
+        ),
     }
 }
 
@@ -173,13 +247,16 @@ pub fn parse_gap(s: Option<&str>) -> u8 {
         Some(x) if x == "error" => GAP_ERROR,
         Some(x) if x == "bridge" => GAP_BRIDGE,
         Some(x) if x == "skip" => GAP_SKIP,
-        Some(x) => error!("yunbao: unknown gap mode \"{x}\" (expected 'error', 'bridge' or 'skip')"),
+        Some(x) => crate::points::error_hint(
+            format!("yunbao: unknown gap mode \"{x}\" (expected 'error', 'bridge' or 'skip')"),
+            "Use gap 'error', 'bridge' or 'skip'.",
+        ),
     }
 }
 
 pub fn validate(cs: &counter_state) -> u8 {
-    if cs.v != 1 && cs.v != STATE_VERSION {
-        error!("yunbao: unsupported counter_state version {} (this build reads versions 1 and {})", cs.v, STATE_VERSION);
+    if cs.v != 1 && cs.v != 2 && cs.v != STATE_VERSION {
+        error!("yunbao: unsupported counter_state version {} (this build reads versions 1, 2 and {})", cs.v, STATE_VERSION);
     }
     if cs.n < 1 || cs.first_ts > cs.last_ts {
         error!("yunbao: invalid counter_state (n={}, first_ts > last_ts?)", cs.n);
@@ -302,6 +379,12 @@ pub fn fold(items: &[counter_state], on_overlap: u8, gap: u8) -> Option<counter_
         if b.policy != acc.policy {
             error!("yunbao: cannot roll up counter states with different policies ({} vs {})", acc.policy, b.policy);
         }
+        if !same_rollover(&acc, &b) {
+            crate::points::error_hint(
+                "yunbao: cannot roll up counter states with different rollover settings",
+                "Build every state with the same rollover_max, rollover_step, rollover_near_max and rollover_near_zero.",
+            );
+        }
         if on_overlap == OVERLAP_SKIP_IDENTICAL && b == prev {
             continue; // exact duplicate (e.g. a batch rerun inserted the same state again)
         }
@@ -313,18 +396,28 @@ pub fn fold(items: &[counter_state], on_overlap: u8, gap: u8) -> Option<counter_
             } else {
                 "use rollup(state, 'skip_identical', NULL) if these are exact duplicates"
             };
-            error!(
-                "yunbao: overlapping counter states cannot be rolled up: {} and {}; {}",
-                describe(&prev), describe(&b), hint
+            crate::points::error_hint(
+                format!(
+                    "yunbao: overlapping counter states cannot be rolled up: {} and {}; {}",
+                    describe(&prev), describe(&b), hint
+                ),
+                if on_overlap == OVERLAP_SKIP_IDENTICAL {
+                    "Only exact duplicates are skipped. Partial overlaps cannot be de-duplicated from compact states; use counter_series_agg + bucket_usage."
+                } else {
+                    "Use rollup(state, 'skip_identical', NULL) if these are exact duplicates. Partial overlaps cannot be de-duplicated from compact states; use counter_series_agg + bucket_usage."
+                },
             );
         }
         let not_adjacent = both && prev.bucket_end.unwrap() < b.bucket_start.unwrap();
         if not_adjacent && gap == GAP_ERROR {
             let (pe, bs) = (prev.bucket_end.unwrap(), b.bucket_start.unwrap());
-            error!(
-                "yunbao: counter states are not adjacent: bucket [{}, {}) is followed by bucket [{}, {}) (gap of {} s); use rollup(state, NULL, 'bridge') to count the usage inside the gap or rollup(state, NULL, 'skip') to leave it out",
-                ts_plain(prev.bucket_start.unwrap()), ts_plain(pe), ts_plain(bs), ts_plain(b.bucket_end.unwrap()),
-                (bs - pe) as f64 / 1e6
+            crate::points::error_hint(
+                format!(
+                    "yunbao: counter states are not adjacent: bucket [{}, {}) is followed by bucket [{}, {}) (gap of {} s); use rollup(state, NULL, 'bridge') to count the usage inside the gap or rollup(state, NULL, 'skip') to leave it out",
+                    ts_plain(prev.bucket_start.unwrap()), ts_plain(pe), ts_plain(bs), ts_plain(b.bucket_end.unwrap()),
+                    (bs - pe) as f64 / 1e6
+                ),
+                "Use rollup(state, NULL, 'bridge') to count the usage inside the gap, or rollup(state, NULL, 'skip') to leave it out.",
             );
         }
         if not_adjacent && gap == GAP_SKIP {
@@ -345,6 +438,7 @@ pub fn fold(items: &[counter_state], on_overlap: u8, gap: u8) -> Option<counter_
         acc.drops += b.drops;
         acc.epoch_changes += b.epoch_changes;
         acc.skipped_gaps += b.skipped_gaps;
+        acc.rollover_count += b.rollover_count;
         acc.last_ts = b.last_ts;
         acc.last_val = b.last_val;
         acc.last_epoch = b.last_epoch;
@@ -410,3 +504,10 @@ fn bucket_range(cs: counter_state) -> Option<Range<TimestampWithTimeZone>> {
 /// Number of non-adjacent gaps left out by rollup(..., 'skip') (D6).
 #[pg_extern(immutable, parallel_safe)]
 fn skipped_gaps(cs: counter_state) -> i64 { cs.skipped_gaps }
+
+/// Number of rollovers counted in this state. 0 when rollover is off or the state is v1/v2.
+#[pg_extern(immutable, parallel_safe)]
+fn rollover_count(cs: counter_state) -> i64 {
+    validate(&cs);
+    cs.rollover_count
+}

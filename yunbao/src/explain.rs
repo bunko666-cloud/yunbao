@@ -1,5 +1,5 @@
 //! explain(state) -> jsonb: human-readable view of public states (D3, DESIGN 15.1).
-//! States keep int8 microseconds; explain renders times as timestamptz text (session TimeZone).
+//! States keep int8 microseconds; explain renders times as UTC text and marks the output timezone UTC.
 use crate::counter::{counter_state, validate as validate_counter};
 use crate::points::us_ts;
 use crate::series::series_state;
@@ -9,7 +9,10 @@ use pgrx::JsonB;
 use serde_json::{json, Value};
 
 fn t(us: i64) -> Value {
-    serde_json::to_value(us_ts(us)).unwrap_or(Value::Null)
+    let text = us_ts(us)
+        .to_iso_string_with_timezone("UTC")
+        .unwrap_or_else(|_| error!("yunbao: cannot format timestamp in UTC"));
+    Value::String(text)
 }
 fn ot(us: Option<i64>) -> Value {
     us.map(t).unwrap_or(Value::Null)
@@ -20,6 +23,7 @@ fn explain_counter(cs: counter_state) -> JsonB {
     validate_counter(&cs);
     JsonB(json!({
         "type": "counter_state",
+        "timezone": "UTC",
         "v": cs.v,
         "policy": cs.policy,
         "n": cs.n,
@@ -36,6 +40,11 @@ fn explain_counter(cs: counter_state) -> JsonB {
         "bucket_start": ot(cs.bucket_start),
         "bucket_end": ot(cs.bucket_end),
         "skipped_gaps": cs.skipped_gaps,
+        "rollover_count": cs.rollover_count,
+        "rollover_max": cs.rollover_max,
+        "rollover_step": cs.rollover_step,
+        "rollover_near_max": cs.rollover_near_max,
+        "rollover_near_zero": cs.rollover_near_zero,
     }))
 }
 
@@ -59,6 +68,7 @@ fn explain_counter_series(s: counter_series_state) -> JsonB {
     };
     JsonB(json!({
         "type": "counter_series_state",
+        "timezone": "UTC",
         "v": s.v,
         "policy": s.policy,
         "n": n,
@@ -67,6 +77,10 @@ fn explain_counter_series(s: counter_series_state) -> JsonB {
         "span_seconds": (s.ts[n - 1] - s.ts[0]) as f64 / 1e6,
         "epochs": ep.len(),
         "snap": snap,
+        "rollover_max": s.rollover_max,
+        "rollover_step": s.rollover_step,
+        "rollover_near_max": s.rollover_near_max,
+        "rollover_near_zero": s.rollover_near_zero,
         "points": points,
     }))
 }
@@ -83,6 +97,7 @@ fn explain_series(s: series_state) -> JsonB {
     let points: Vec<Value> = (0..n).map(|i| json!({"ts": t(s.ts[i]), "val": s.vals[i]})).collect();
     JsonB(json!({
         "type": "series_state",
+        "timezone": "UTC",
         "v": s.v,
         "n": n,
         "first_ts": t(s.ts[0]),

@@ -29,6 +29,23 @@ pub struct counter_series_state {
     pub snap_outliers: i64,
     #[serde(default)]
     pub snap_merged: i64,
+    #[serde(default)]
+    pub rollover_max: Option<f64>,
+    #[serde(default)]
+    pub rollover_step: Option<f64>,
+    #[serde(default)]
+    pub rollover_near_max: Option<f64>,
+    #[serde(default)]
+    pub rollover_near_zero: Option<f64>,
+}
+
+fn rollover_of(s: &counter_series_state) -> Option<Rollover> {
+    s.rollover_max.map(|max| Rollover {
+        max,
+        step: s.rollover_step.unwrap_or(1.0),
+        near_max: s.rollover_near_max.unwrap_or(0.0),
+        near_zero: s.rollover_near_zero.unwrap_or(0.0),
+    })
 }
 
 pub struct SnapStats {
@@ -75,9 +92,12 @@ pub fn apply_snap(pts: &[Pt], grid: i64, tol: i64) -> (Vec<Pt>, SnapStats) {
                         ts_plain(*lorig), ts_plain(orig), ts_plain(p.ts), p.v, ep(lp.epoch), ep(p.epoch)
                     );
                 }
-                error!(
-                    "yunbao: readings at {} and {} both snap to {} with different values ({} vs {})",
-                    ts_plain(*lorig), ts_plain(orig), ts_plain(p.ts), lp.v, p.v
+                crate::points::error_hint(
+                    format!(
+                        "yunbao: readings at {} and {} both snap to {} with different values ({} vs {})",
+                        ts_plain(*lorig), ts_plain(orig), ts_plain(p.ts), lp.v, p.v
+                    ),
+                    "Check whether the readings were imported twice, or adjust snap_tolerance.",
                 );
             }
         }
@@ -118,6 +138,10 @@ fn yb_counter_series_final(state: Option<Internal>) -> Option<counter_series_sta
         snapped: stats.as_ref().map_or(0, |x| x.snapped),
         snap_outliers: stats.as_ref().map_or(0, |x| x.outliers),
         snap_merged: stats.as_ref().map_or(0, |x| x.merged),
+        rollover_max: s.rollover.map(|r| r.max),
+        rollover_step: s.rollover.map(|r| r.step),
+        rollover_near_max: s.rollover.map(|r| r.near_max),
+        rollover_near_zero: s.rollover.map(|r| r.near_zero),
     })
 }
 
@@ -154,6 +178,47 @@ fn yb_counter_series_trans_snap(
     unsafe { push_ex(state, fcinfo, "counter_series_agg", ts, value, epoch, pol, None, None, ex) }
 }
 
+/// counter_series_agg(..., rollover_max, rollover_step, rollover_near_max, rollover_near_zero).
+#[pg_extern(immutable, parallel_safe)]
+#[allow(clippy::too_many_arguments)]
+fn yb_counter_series_trans_roll(
+    state: Option<Internal>,
+    ts: Option<TimestampWithTimeZone>,
+    value: Option<f64>,
+    policy: Option<&str>,
+    epoch: Option<i64>,
+    snap: Option<Interval>,
+    snap_tolerance: Option<Interval>,
+    rollover_max: Option<f64>,
+    rollover_step: Option<f64>,
+    rollover_near_max: Option<f64>,
+    rollover_near_zero: Option<f64>,
+    fcinfo: pg_sys::FunctionCallInfo,
+) -> Internal {
+    let pol = Some(policy.map(parse_policy).unwrap_or(POLICY_RESET));
+    let sn = match (snap, snap_tolerance) {
+        (None, None) => None,
+        (Some(g), Some(t)) => {
+            let g = interval_us(&g, "snap");
+            if g <= 0 {
+                error!("yunbao: snap must be > 0");
+            }
+            let t = interval_us(&t, "snap_tolerance");
+            if t < 0 {
+                error!("yunbao: snap_tolerance must be >= 0");
+            }
+            Some((g, t))
+        }
+        _ => error!("yunbao: snap and snap_tolerance must be given together (both NULL = no snapping)"),
+    };
+    let ex = Extra {
+        snap: sn,
+        rollover: parse_rollover(rollover_max, rollover_step, rollover_near_max, rollover_near_zero),
+        ..Extra::default()
+    };
+    unsafe { push_ex(state, fcinfo, "counter_series_agg", ts, value, epoch, pol, None, None, ex) }
+}
+
 /// Number of readings that were outside snap_tolerance and kept their own time (D11).
 #[pg_extern(immutable, parallel_safe)]
 fn snap_outliers(s: counter_series_state) -> i64 {
@@ -174,7 +239,13 @@ pub fn validate(s: &counter_series_state) -> u8 {
 
 /// Adjusted cumulative usage at each reading.
 pub fn cumulative(vals: &[f64], epochs: &[Option<i64>], policy: u8) -> Vec<f64> {
+    cumulative_roll(vals, epochs, policy, None).0
+}
+
+/// Adjusted cumulative usage, plus a flag per reading that the step into that reading was a rollover.
+pub fn cumulative_roll(vals: &[f64], epochs: &[Option<i64>], policy: u8, rollover: Option<Rollover>) -> (Vec<f64>, Vec<bool>) {
     let mut a = Vec::with_capacity(vals.len());
+    let mut rolled = vec![false; vals.len()];
     let mut acc = 0.0f64;
     a.push(0.0);
     for i in 1..vals.len() {
@@ -182,13 +253,20 @@ pub fn cumulative(vals: &[f64], epochs: &[Option<i64>], policy: u8) -> Vec<f64> 
             let d = vals[i] - vals[i - 1];
             if d >= 0.0 {
                 acc += d;
+            } else if let Some(r) = rollover {
+                if is_rollover(vals[i - 1], vals[i], r) {
+                    acc += rollover_usage(vals[i - 1], vals[i], r);
+                    rolled[i] = true;
+                } else if policy == POLICY_RESET {
+                    acc += vals[i];
+                }
             } else if policy == POLICY_RESET {
                 acc += vals[i];
             }
         }
         a.push(acc);
     }
-    a
+    (a, rolled)
 }
 
 pub fn u_at(ts: &[i64], a: &[f64], t: i64) -> f64 {
@@ -214,6 +292,7 @@ pub struct BucketOut {
     pub readings: i64,
     pub max_span_s: Option<f64>,
     pub unknown_s: Option<f64>,
+    pub rollover_count: i64,
     pub status: &'static str,
 }
 
@@ -225,7 +304,10 @@ pub fn parse_on_gap(s: Option<&str>, max_gap: Option<i64>) -> u8 {
         None => ON_GAP_INTERPOLATE,
         Some(x) if x == "interpolate" => ON_GAP_INTERPOLATE,
         Some(x) if x == "null" => ON_GAP_NULL,
-        Some(x) => error!("yunbao: unknown on_gap \"{x}\" (expected 'interpolate' or 'null')"),
+        Some(x) => crate::points::error_hint(
+            format!("yunbao: unknown on_gap \"{x}\" (expected 'interpolate' or 'null')"),
+            "Use on_gap 'interpolate' or 'null'.",
+        ),
     };
     if m == ON_GAP_NULL && max_gap.is_none() {
         error!("yunbao: on_gap => 'null' requires max_gap (without a threshold there is no gap)");
@@ -234,7 +316,7 @@ pub fn parse_on_gap(s: Option<&str>, max_gap: Option<i64>) -> u8 {
 }
 
 /// Status priority (DESIGN 15.5): no_data > epoch_change > gap > partial > ok.
-pub fn eval_bucket(ts: &[i64], a: &[f64], epochs: &[Option<i64>], start: i64, end: i64, max_gap: Option<i64>, on_gap: u8) -> BucketOut {
+pub fn eval_bucket(ts: &[i64], a: &[f64], epochs: &[Option<i64>], rolled: &[bool], start: i64, end: i64, max_gap: Option<i64>, on_gap: u8) -> BucketOut {
     if end <= start {
         error!("yunbao: bucket end must be after bucket start ({} .. {})", ts_text(start), ts_text(end));
     }
@@ -244,7 +326,7 @@ pub fn eval_bucket(ts: &[i64], a: &[f64], epochs: &[Option<i64>], start: i64, en
     let readings = (hi - lo) as i64;
     if end <= ts[0] || start >= ts[n - 1] {
         // entirely outside the data range (a bucket starting exactly at the last reading is outside too)
-        return BucketOut { start, end, usage: None, readings, max_span_s: None, unknown_s: None, status: "no_data" };
+        return BucketOut { start, end, usage: None, readings, max_span_s: None, unknown_s: None, rollover_count: 0, status: "no_data" };
     }
     let mut usage = Some(u_at(ts, a, end) - u_at(ts, a, start));
     // reading pairs (i-1, i) that overlap the open bucket (start, end)
@@ -278,7 +360,13 @@ pub fn eval_bucket(ts: &[i64], a: &[f64], epochs: &[Option<i64>], start: i64, en
     if crosses_gap && on_gap == ON_GAP_NULL {
         usage = None;
     }
-    BucketOut { start, end, usage, readings, max_span_s: Some(span as f64 / 1e6), unknown_s: Some(unknown as f64 / 1e6), status }
+    let mut rollover_count = 0i64;
+    for (i, flag) in rolled.iter().enumerate() {
+        if *flag && start < ts[i] && ts[i] <= end {
+            rollover_count += 1;
+        }
+    }
+    BucketOut { start, end, usage, readings, max_span_s: Some(span as f64 / 1e6), unknown_s: Some(unknown as f64 / 1e6), rollover_count, status }
 }
 
 fn gap_us(max_gap: Option<Interval>) -> Option<i64> {
@@ -291,7 +379,7 @@ fn gap_us(max_gap: Option<Interval>) -> Option<i64> {
     })
 }
 
-type GridRow = (TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, i64, Option<f64>, Option<f64>, String);
+type GridRow = (TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, i64, Option<f64>, Option<f64>, i64, String);
 
 fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampWithTimeZone, width: &Interval, max_gap: Option<Interval>, on_gap: Option<&str>) -> Vec<BucketOut> {
     let policy = validate(s);
@@ -305,7 +393,7 @@ fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampW
     }
     let g = gap_us(max_gap);
     let og = parse_on_gap(on_gap, g);
-    let a = cumulative(&s.vals, &s.epochs, policy);
+    let (a, rolled) = cumulative_roll(&s.vals, &s.epochs, policy, rollover_of(&s));
     let mut out = Vec::new();
     let mut t = a0;
     while t < b0 {
@@ -313,7 +401,7 @@ fn grid(s: &counter_series_state, start: TimestampWithTimeZone, stop: TimestampW
             Some(e) => e,
             None => break,
         };
-        out.push(eval_bucket(&s.ts, &a, &s.epochs, t, e, g, og));
+        out.push(eval_bucket(&s.ts, &a, &s.epochs, &rolled, t, e, g, og));
         t = e;
     }
     out
@@ -337,12 +425,13 @@ fn bucket_usage(
         name!(readings, i64),
         name!(max_span_seconds, Option<f64>),
         name!(unknown_seconds, Option<f64>),
+        name!(rollover_count, i64),
         name!(status, String),
     ),
 > {
     let rows: Vec<GridRow> = grid(&s, start, stop, &width, max_gap, on_gap)
         .into_iter()
-        .map(|b| (us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.unknown_s, b.status.to_string()))
+        .map(|b| (us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.unknown_s, b.rollover_count, b.status.to_string()))
         .collect();
     TableIterator::new(rows)
 }
@@ -391,6 +480,7 @@ fn yb_bucket_usage_arrays(
         name!(readings, i64),
         name!(max_span_seconds, Option<f64>),
         name!(unknown_seconds, Option<f64>),
+        name!(rollover_count, i64),
         name!(status, String),
     ),
 > {
@@ -400,14 +490,14 @@ fn yb_bucket_usage_arrays(
     }
     let g = gap_us(max_gap);
     let og = parse_on_gap(on_gap, g);
-    let a = cumulative(&s.vals, &s.epochs, policy);
+    let (a, rolled) = cumulative_roll(&s.vals, &s.epochs, policy, rollover_of(&s));
     let mut rows = Vec::with_capacity(starts.len());
     for (k, (st, en)) in starts.into_iter().zip(ends).enumerate() {
         let (Some(st), Some(en)) = (st, en) else {
             error!("yunbao: bucket {} has a NULL or infinite bound (ranges must be finite and non-empty)", k + 1);
         };
-        let b = eval_bucket(&s.ts, &a, &s.epochs, ts_us(st), ts_us(en), g, og);
-        rows.push(((k + 1) as i32, us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.unknown_s, b.status.to_string()));
+        let b = eval_bucket(&s.ts, &a, &s.epochs, &rolled, ts_us(st), ts_us(en), g, og);
+        rows.push(((k + 1) as i32, us_ts(b.start), us_ts(b.end), b.usage, b.readings, b.max_span_s, b.unknown_s, b.rollover_count, b.status.to_string()));
     }
     TableIterator::new(rows)
 }

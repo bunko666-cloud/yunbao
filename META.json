@@ -1,0 +1,17 @@
+{
+   "name": "yunbao",
+   "abstract": "Time-series aggregates for PostgreSQL: counters, series, buckets, and quality checks",
+   "description": "Yunbao (雲豹) is a PostgreSQL 19 function library for meter and counter time series. This META.json is a draft only. Maintainer name and email are left out until release. Not published to PGXN.",
+   "version": "0.3.0",
+   "license": "postgresql",
+   "prereqs": {},
+   "provides": {
+      "yunbao": {
+         "abstract": "Time-series aggregates for PostgreSQL",
+         "file": "yunbao--0.3.0.sql",
+         "version": "0.3.0"
+      }
+   },
+   "release_status": "testing",
+   "tags": ["time series", "counter", "meter"]
+}
