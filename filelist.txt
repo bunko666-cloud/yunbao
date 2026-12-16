@@ -37,3 +37,4 @@ tmp/36_snap.try1_bucket_usage_ambiguous.out        sql/36 第 1 次（發現 buc
 tmp/37_time_bucket_rs.try1_apia_null_and_untranslated_msgs.out   sql/37 第 1 次（發現阿皮亞 NULL 與未翻譯訊息）
 docs/SCENARIOS.md  應用情境清單草稿（9 個情境：故事、陷阱、函式、示範資料、驗證、狀態；總表、建議順序、API 觀察；待謙哥討論）
 scenarios/s1-snap/  情境 S1「抄表時間不整齊」底稿（底稿.md、sql/、results/、logs/、tmp/，見該目錄 filelist.txt）
+scenarios/s3-tou/  情境 S3「時間電價計費」底稿（未完成，WIP；見該目錄 filelist.txt）

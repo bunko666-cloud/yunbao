@@ -1,0 +1,8 @@
+scenarios/s3-tou/ 檔案清單（雲豹情境 S3「時間電價計費」底稿，WIP，rocky2，2026-12-16 臺北）
+底稿.md        S3 內部底稿（未完成，WIP）
+filelist.txt   本檔
+sql/00_schedule.sql   示範時段表 TW3 與時段實例（由呼叫端 \i 載入，本身不含 BEGIN/COMMIT）
+sql/01_naive.sql      天真寫法 N1（lag 依原始時間戳歸時段）、N2（每實例狀態 rollup 預設／bridge／skip）；執行被中斷，尚未完成
+results/       （尚無成功輸出）
+logs/          （空）
+tmp/           暫存：00_inspect.*（函數與資料探查）、01_sched_check.*（時段表檢查；run1 為 GROUP BY 常數欄錯誤）、01_naive.run1_aborted_by_disconnect.out（中斷的部分輸出）
