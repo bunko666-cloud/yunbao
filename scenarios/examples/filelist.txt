@@ -1,0 +1,13 @@
+scenarios/examples/  雲豹 0.4.0-dev 自包含應用案例與功能驗證測試（S01–S11，不依賴內部測試資料）
+- S01_snap_alignment.sql         抄表時間不整齊（15 分鐘格點對齊）
+- S02_batch_rerun_dedup.sql      批次重跑重複日狀態去重
+- S03_tou_billing.sql            時間電價（TOU）分時段計費
+- S04_rollup_non_adjacent_tou.sql 月報只加尖峰時段（skip vs bridge）
+- S05_offline_backfill_quality.sql 斷線補傳與突波辨識（spike_mode rate vs delta）
+- S06_meter_replacement_epoch.sql 換表與 unknown_seconds
+- S07_gap_demand_on_gap.sql      斷線期間需量（interpolate vs null）
+- S08_multicountry_dst.sql       跨國工廠與日光節約（time_bucket vs time_bucket_rs）
+- S09_explain_debugging.sql      explain() 固定 UTC 與舊版狀態相容
+- S10_smart_lighting.sql         智慧燈具控制器（無線亂序＋斷電重啟，累計 Wh 與瞬時 W 雙對照）
+- S11_nic_32bit_wrap.sql         網卡 32-bit 封包數 wrap 與重啟歸零
+- run_all.sh                     一鍵執行全部 11 個案例並檢查結果
