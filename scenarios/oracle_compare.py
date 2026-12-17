@@ -182,11 +182,37 @@ def check_bigint_counter(rng: random.Random, trials: int = 5):
         assert pg_delta == py_delta, f"bigint trial {k}: pg={pg_delta} py={py_delta}"
 
 
+
+def check_asof(rng: random.Random, trials: int = 5):
+    for k in range(trials):
+        n = rng.randint(8, 20)
+        secs = sorted(rng.sample(range(0, 10000), n))
+        vals = [round(rng.uniform(0.0, 100.0), 3) for _ in range(n)]
+        qsecs = [rng.randint(secs[0], secs[-1]) for _ in range(10)]
+        x = np.array(secs, dtype=np.float64)
+        y = np.array(vals, dtype=np.float64)
+        py_lin = np.interp(np.array(qsecs, dtype=np.float64), x, y)
+
+        rows = list(zip(secs, vals))
+        rng.shuffle(rows)
+        vals_sql = ",\n".join(f"('{ts_iso(s)}'::timestamptz, {v}::float8)" for s, v in rows)
+        q_arr = "ARRAY[" + ",".join(f"'{ts_iso(q)}'::timestamptz" for q in qsecs) + "]"
+        out = run_psql(
+            f"""
+            WITH s AS (SELECT yunbao.series_agg(ts, v) AS st FROM (VALUES {vals_sql}) t(ts, v))
+            SELECT val FROM s, LATERAL yunbao.values_at(s.st, {q_arr}, 'linear', NULL);
+            """
+        )
+        pg_lin = [float(ln) for ln in out.splitlines()]
+        for a, b in zip(pg_lin, py_lin):
+            assert abs(a - float(b)) <= 1e-8, f"asof trial {k}: pg={a} py={b}"
+
 def main():
     rng = random.Random(20261217)
     check_integral_and_range(rng, trials=10)
     check_state_duration(rng, trials=5)
     check_bigint_counter(rng, trials=5)
+    check_asof(rng, trials=5)
     print(f"ORACLE COMPARE PASS on {DB}: 20 randomized out-of-order trials matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
 
 

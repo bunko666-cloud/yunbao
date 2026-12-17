@@ -643,3 +643,77 @@ fn series_from_arrays(
         vals: sd.pts.iter().map(|p| p.v).collect(),
     })
 }
+
+// ---------------------------------------------------------------------------
+// ASOF point-in-time lookup on series_state (0.4.0-dev)
+// ---------------------------------------------------------------------------
+
+fn eval_value_at(ts: &[i64], vals: &[f64], t: i64, linear: bool, max_gap: Option<i64>) -> Option<f64> {
+    if ts.is_empty() {
+        return None;
+    }
+    let j = ts.partition_point(|&x| x <= t);
+    if j == 0 {
+        return None;
+    }
+    let p = j - 1;
+    if ts[p] == t {
+        return Some(vals[p]);
+    }
+    if !linear {
+        if max_gap.map_or(true, |g| t - ts[p] <= g) {
+            Some(vals[p])
+        } else {
+            None
+        }
+    } else if j < ts.len() {
+        let span = ts[j] - ts[p];
+        if max_gap.map_or(true, |g| span <= g) {
+            let f = (t - ts[p]) as f64 / (span as f64);
+            Some(vals[p] + (vals[j] - vals[p]) * f)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+/// ASOF point-in-time value lookup on series_state ('locf' or 'linear', honoring max_gap).
+#[pg_extern(immutable, parallel_safe)]
+fn value_at(
+    s: Option<series_state>,
+    at: Option<TimestampWithTimeZone>,
+    method: default!(Option<&str>, "'locf'"),
+    max_gap: default!(Option<Interval>, "NULL"),
+) -> Option<f64> {
+    let (s, at) = (s?, at?);
+    validate_series(&s);
+    let linear = parse_integral_method(method.unwrap_or("locf"));
+    let gap = parse_integral_max_gap(max_gap);
+    eval_value_at(&s.ts, &s.vals, ts_us(at), linear, gap)
+}
+
+/// Batch ASOF lookup on series_state for an array of timestamps, preserving input order.
+#[pg_extern(immutable, parallel_safe)]
+fn values_at(
+    s: Option<series_state>,
+    ats: Option<pgrx::Array<TimestampWithTimeZone>>,
+    method: default!(Option<&str>, "'locf'"),
+    max_gap: default!(Option<Interval>, "NULL"),
+) -> TableIterator<'static, (name!(ts, TimestampWithTimeZone), name!(val, Option<f64>))> {
+    let mut rows: Vec<(TimestampWithTimeZone, Option<f64>)> = Vec::new();
+    let (Some(s), Some(ats)) = (s, ats) else {
+        return TableIterator::new(rows);
+    };
+    validate_series(&s);
+    let linear = parse_integral_method(method.unwrap_or("locf"));
+    let gap = parse_integral_max_gap(max_gap);
+    for t_opt in ats.iter() {
+        if let Some(t) = t_opt {
+            let v = eval_value_at(&s.ts, &s.vals, ts_us(t), linear, gap);
+            rows.push((t, v));
+        }
+    }
+    TableIterator::new(rows)
+}

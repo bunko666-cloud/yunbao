@@ -397,3 +397,26 @@ fn state_from_arrays(
     }
     Some(state_state { v: 1, ts: out_ts, states: out_st })
 }
+
+/// ASOF point-in-time discrete state lookup on state_state, returning NULL if stale (> max_gap).
+#[pg_extern(immutable, parallel_safe)]
+fn state_at(
+    s: Option<state_state>,
+    at: Option<TimestampWithTimeZone>,
+    max_gap: default!(Option<Interval>, "NULL"),
+) -> Option<String> {
+    let (s, at) = (s?, at?);
+    validate_state(&s);
+    let gap = parse_opt_max_gap(max_gap);
+    let t = ts_us(at);
+    let j = s.ts.partition_point(|&x| x <= t);
+    if j == 0 {
+        return None;
+    }
+    let p = j - 1;
+    if gap.map_or(true, |g| t - s.ts[p] <= g) {
+        Some(s.states[p].clone())
+    } else {
+        None
+    }
+}
