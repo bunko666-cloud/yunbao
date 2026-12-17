@@ -16,6 +16,12 @@
 
 **yunbao (雲豹)** is a PostgreSQL 19 extension written in Rust (`pgrx`) focused on real-world telemetry, utility metering, and operational time-series pitfalls: out-of-order wireless packets, duplicate batch replays, clock jitter, meter replacements, counter wraparound/rollover, Daylight Saving Time (23h/25h days), honest gap handling, and in-database ASOF lookups without exporting data to external engines.
 
+## Why "yunbao" (雲豹)?
+
+**Yúnbào (雲豹)** literally means **Clouded Leopard** in Mandarin — specifically inspired by the **Formosan Clouded Leopard** (*Neofelis nebulosa brachyura*), an iconic native wild cat of Taiwan's mountain forests, renowned for its agility, balance, and precision across rugged terrain.
+
+That is the spirit behind this extension: moving swiftly and accurately through the messy, jagged terrain of real-world time-series data — out-of-order packets, clock jitter, counter rollovers, meter swaps, and sensor outages — without losing footing or fabricating numbers.
+
 ## Key Capabilities (`v0.4.0`)
 
 - **Cumulative Counters (`counter_agg` / `rollup`, `float8` and exact 64-bit `bigint`/`int4` overloads)**:
