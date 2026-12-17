@@ -593,3 +593,118 @@ fn iskipped_gaps(cs: icounter_state) -> i64 { validate_icounter(&cs); cs.skipped
 
 #[pg_extern(immutable, parallel_safe, name = "rollover_count")]
 fn irollover_count(cs: icounter_state) -> i64 { validate_icounter(&cs); cs.rollover_count }
+
+fn icounter_from_ipts(mut v: Vec<IPt>, pol: u8) -> Option<icounter_state> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.ts.cmp(&b.ts).then(a.v.cmp(&b.v)).then(a.epoch.cmp(&b.epoch)));
+    let mut pts: Vec<IPt> = Vec::with_capacity(v.len());
+    for p in v {
+        if let Some(last) = pts.last() {
+            if last.ts == p.ts {
+                if last.v == p.v && last.epoch == p.epoch {
+                    continue;
+                }
+                error_hint(
+                    format!(
+                        "yunbao: duplicate timestamp {} with different values or epochs ({} vs {})",
+                        us_ts(p.ts).to_iso_string_with_timezone("UTC").unwrap_or_default(),
+                        last.v,
+                        p.v
+                    ),
+                    "Deduplicate conflicting readings at the same timestamp before calling counter_from_arrays.",
+                );
+            }
+        }
+        pts.push(p);
+    }
+    let first = pts[0];
+    let last = *pts.last().unwrap();
+    let mut cs = icounter_state {
+        v: 1,
+        policy: if pol == 0 { "reset".to_string() } else { "ignore".to_string() },
+        n: pts.len() as i64,
+        first_ts: first.ts,
+        first_val: first.v,
+        first_epoch: first.epoch,
+        last_ts: last.ts,
+        last_val: last.v,
+        last_epoch: last.epoch,
+        delta: 0,
+        drops: 0,
+        epoch_changes: 0,
+        bucket_start: None,
+        bucket_end: None,
+        skipped_gaps: 0,
+        rollover_count: 0,
+        rollover_max: None,
+        rollover_step: None,
+        rollover_near_max: None,
+        rollover_near_zero: None,
+    };
+    for i in 1..pts.len() {
+        istep(&mut cs, pol, pts[i - 1].v, pts[i - 1].epoch, pts[i].v, pts[i].epoch);
+    }
+    Some(cs)
+}
+
+/// Build an exact icounter_state directly from parallel (ts[], val[]) bigint arrays.
+#[pg_extern(immutable, parallel_safe, name = "counter_from_arrays")]
+fn counter_from_arrays_i8(
+    ts: Option<pgrx::Array<TimestampWithTimeZone>>,
+    vals: Option<pgrx::Array<i64>>,
+    policy: default!(Option<&str>, "'reset'"),
+) -> Option<icounter_state> {
+    let (ts, vals) = (ts?, vals?);
+    if ts.len() != vals.len() {
+        error_hint(
+            format!("yunbao: counter_from_arrays array length mismatch ({} vs {})", ts.len(), vals.len()),
+            "Ensure ts[] and val[] have identical length (e.g. from aligned array_agg calls).",
+        );
+    }
+    let pol = parse_policy(policy.unwrap_or("reset"));
+    let mut pts = Vec::with_capacity(ts.len());
+    for (t_opt, v_opt) in ts.iter().zip(vals.iter()) {
+        if let (Some(t), Some(v)) = (t_opt, v_opt) {
+            if v < 0 {
+                error_hint(
+                    format!("yunbao: integer counter value ({}) must be >= 0", v),
+                    "Counters must be non-negative integers.",
+                );
+            }
+            pts.push(IPt { ts: ts_us(t), v, epoch: None });
+        }
+    }
+    icounter_from_ipts(pts, pol)
+}
+
+/// Build an exact icounter_state directly from parallel (ts[], val[]) integer arrays.
+#[pg_extern(immutable, parallel_safe, name = "counter_from_arrays")]
+fn counter_from_arrays_i4(
+    ts: Option<pgrx::Array<TimestampWithTimeZone>>,
+    vals: Option<pgrx::Array<i32>>,
+    policy: default!(Option<&str>, "'reset'"),
+) -> Option<icounter_state> {
+    let (ts, vals) = (ts?, vals?);
+    if ts.len() != vals.len() {
+        error_hint(
+            format!("yunbao: counter_from_arrays array length mismatch ({} vs {})", ts.len(), vals.len()),
+            "Ensure ts[] and val[] have identical length (e.g. from aligned array_agg calls).",
+        );
+    }
+    let pol = parse_policy(policy.unwrap_or("reset"));
+    let mut pts = Vec::with_capacity(ts.len());
+    for (t_opt, v_opt) in ts.iter().zip(vals.iter()) {
+        if let (Some(t), Some(v)) = (t_opt, v_opt) {
+            if v < 0 {
+                error_hint(
+                    format!("yunbao: integer counter value ({}) must be >= 0", v),
+                    "Counters must be non-negative integers.",
+                );
+            }
+            pts.push(IPt { ts: ts_us(t), v: i64::from(v), epoch: None });
+        }
+    }
+    icounter_from_ipts(pts, pol)
+}

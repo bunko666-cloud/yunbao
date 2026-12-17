@@ -1,13 +1,18 @@
-scenarios/examples/  雲豹 0.4.0-dev 自包含應用案例與功能驗證測試（S01–S11，不依賴內部測試資料）
-- S01_snap_alignment.sql         抄表時間不整齊（15 分鐘格點對齊）
-- S02_batch_rerun_dedup.sql      批次重跑重複日狀態去重
-- S03_tou_billing.sql            時間電價（TOU）分時段計費
-- S04_rollup_non_adjacent_tou.sql 月報只加尖峰時段（skip vs bridge）
-- S05_offline_backfill_quality.sql 斷線補傳與突波辨識（spike_mode rate vs delta）
-- S06_meter_replacement_epoch.sql 換表與 unknown_seconds
-- S07_gap_demand_on_gap.sql      斷線期間需量（interpolate vs null）
-- S08_multicountry_dst.sql       跨國工廠與日光節約（time_bucket vs time_bucket_rs）
-- S09_explain_debugging.sql      explain() 固定 UTC 與舊版狀態相容
-- S10_smart_lighting.sql         智慧燈具控制器（無線亂序＋斷電重啟，累計 Wh 與瞬時 W 雙對照）
-- S11_nic_32bit_wrap.sql         網卡 32-bit 封包數 wrap 與重啟歸零
-- run_all.sh                     一鍵執行全部 11 個案例並檢查結果
+scenarios/examples/  雲豹自包含應用案例與功能測試（S01–S16）
+- run_all.sh                           一鍵執行全部案例（./run_all.sh <dbname>）
+- S01_snap_alignment.sql               名目格點對齊（snap + snap_tolerance + outliers）
+- S02_batch_rerun_dedup.sql            批次重跑去重（rollup skip_identical）
+- S03_tou_billing.sql                  時間電價 TOU 用量切桶
+- S04_rollup_non_adjacent_tou.sql      非相鄰區段合併（skip vs bridge）
+- S05_offline_backfill_quality.sql     斷線補傳與資料品質（quality_agg delta/rate spike）
+- S06_meter_replacement_epoch.sql      換表空窗（epoch_change 標記）
+- S07_gap_demand_on_gap.sql            15 分鐘需量與大缺口（on_gap interpolate vs null）
+- S08_multicountry_dst.sql             跨國日光節約時間（time_bucket vs time_bucket_rs）
+- S09_explain_debugging.sql            固定 UTC 除錯檢視（explain）
+- S10_smart_lighting.sql               智慧燈具無線網路：累計 Wh 與瞬時 W 積分雙對照
+- S11_nic_32bit_wrap.sql               32-bit 網卡封包溢位回繞（rollover）與重啟歸零
+- S12_pg_stat_database_monitor.sql     DBGuard / PostgreSQL pg_stat_database 監控與重啟
+- S13_cold_chain_excursion.sql         冷鏈溫控超標時數（time_in_range + bucket_time_in_range）
+- S14_host_slo_state_duration.sql      主機 SLO 可用率與狀態持續時間（state_duration + unknown）
+- S15_nic_64bit_exact_counter.sql      Linux 64-bit 高流量計數器（> 2^53 精確 bigint 多載）
+- S16_array_packed_table.sql           array_agg() 壓縮存表＋*_from_arrays 免展開直算

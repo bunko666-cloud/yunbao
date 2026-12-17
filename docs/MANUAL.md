@@ -280,3 +280,50 @@ yunbao.arg_min(arg, val)
 ```
 
 回傳 `val` 最大或最小那一列的 `arg`。`val` 相同時，取 `arg` 較小的那一列。`arg` 或 `val` 為 NULL 的列略過。
+
+---
+
+## 10. 門檻超標時數（`time_in_range` / `bucket_time_in_range`，`0.4.0-dev`）
+
+直接復用 `series_state`，精確計算不累計訊號落在指定門檻區間 `[lower, upper]` 內的持續時間：
+- `yunbao.time_in_range(s, lower DEFAULT NULL, upper DEFAULT NULL, method DEFAULT 'linear', max_gap DEFAULT NULL, unit DEFAULT '1 second') -> float8`
+- `yunbao.bucket_time_in_range(s, start, stop, width, lower DEFAULT NULL, upper DEFAULT NULL, method DEFAULT 'linear', max_gap DEFAULT NULL, unit DEFAULT '1 second')`
+- 單邊門檻：`lower` 非 NULL、`upper` 為 NULL 表示 `v >= lower`；`lower` 為 NULL、`upper` 非 NULL 表示 `v <= upper`；兩者皆給表示 `lower <= v <= upper`。
+- `linear` 模式以解析線性交點計算穿越時間（無重取樣格點誤差）；超過 `max_gap` 的斷線段誠實跳過並計入 `gap_seconds`。
+
+---
+
+## 11. 離散狀態持續時間（`state_agg` / `state_duration` / `bucket_state_duration`，`0.4.0-dev`）
+
+適用主機 `UP`/`DEGRADED`/`DOWN`、燈具 `ON`/`OFF`、產線稼動狀態等離散文字狀態：
+- `yunbao.state_agg(ts timestamptz, state text) -> yunbao.state_state`（自動排序、同時間戳同值去重、同時間戳異值報錯）。
+- `yunbao.state_duration(s, max_gap DEFAULT NULL, unit DEFAULT '1 second') -> TABLE(state, is_unknown, duration, pct, segments)`：超過 `max_gap` 的空窗歸入 `is_unknown = true`（`state IS NULL`），不誤算成維持原狀態。
+- `yunbao.bucket_state_duration(s, start, stop, width, max_gap DEFAULT NULL, unit DEFAULT '1 second')`：逐桶切分並回報 `covered_seconds`、`unknown_seconds` 與 `status`。
+- `yunbao.explain(state_state)`：輸出固定 UTC 的 `jsonb` 除錯檢視。
+
+---
+
+## 12. 64-bit / 32-bit 精確整數計數器多載（`icounter_state`，`0.4.0-dev`）
+
+- 傳入 `bigint` 或 `integer` 欄位給 `yunbao.counter_agg(ts, val, ...)` 時，自動分派至精確整數型別 `yunbao.icounter_state`（內部以 `i128` 累積，`yunbao.delta(icounter_state)` 回傳 `numeric`）。
+- 即使計數器讀數超過 IEEE-754 `float8` 的安全整數上限 \(2^{53} = 9{,}007{,}199{,}254{,}740{,}992\)，仍能精確到個位數，涵蓋 Linux 64-bit 網卡流量與 PostgreSQL `pg_stat_*` 累計指標。
+- 同步支援 `rollup(icounter_state, ...)`、`rollover` 與 `explain(icounter_state)`。
+
+---
+
+## 13. 陣列建構子（`*_from_arrays`，`0.4.0-dev`）
+
+當資料表為節省 tuple header 與索引空間，已先以 `array_agg()` 壓縮成並行陣列欄位 `(ts[], val[])` 儲存時，可免去 `unnest()` 展開與 `GROUP BY` 重聚，直接建構雲豹狀態：
+- `yunbao.series_from_arrays(ts timestamptz[], val float8[]) -> series_state`
+- `yunbao.state_from_arrays(ts timestamptz[], state text[]) -> state_state`
+- `yunbao.counter_from_arrays(ts timestamptz[], val float8[] | bigint[] | integer[], policy DEFAULT 'reset') -> counter_state | icounter_state`
+- 兩陣列長度不符會立即報錯並附英文 `HINT`；任一端為 `NULL` 的配對自動忽略；內部仍依時間排序並檢查衝突值。
+
+---
+
+## 14. 獨立數學對照（Python / NumPy Differential Oracle）
+
+`scenarios/oracle_compare.py` 以獨立的 Python + NumPy（`numpy.trapezoid`）對照雲豹在亂序、大缺口與超過 \(2^{53}\) 64-bit 計數器上的計算結果：
+```bash
+python3 scenarios/oracle_compare.py <your_database>
+```

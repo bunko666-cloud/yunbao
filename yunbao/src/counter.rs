@@ -511,3 +511,33 @@ fn rollover_count(cs: counter_state) -> i64 {
     validate(&cs);
     cs.rollover_count
 }
+
+/// Build a counter_state directly from parallel (ts[], val[]) float8 arrays.
+#[pg_extern(immutable, parallel_safe, name = "counter_from_arrays")]
+fn counter_from_arrays_f8(
+    ts: Option<pgrx::Array<TimestampWithTimeZone>>,
+    vals: Option<pgrx::Array<f64>>,
+    policy: default!(Option<&str>, "'reset'"),
+) -> Option<counter_state> {
+    let (ts, vals) = (ts?, vals?);
+    if ts.len() != vals.len() {
+        crate::points::error_hint(
+            format!("yunbao: counter_from_arrays array length mismatch ({} vs {})", ts.len(), vals.len()),
+            "Ensure ts[] and val[] have identical length (e.g. from aligned array_agg calls).",
+        );
+    }
+    let pol = parse_policy(policy.unwrap_or("reset"));
+    let mut pts = Vec::with_capacity(ts.len());
+    for (t_opt, v_opt) in ts.iter().zip(vals.iter()) {
+        if let (Some(t), Some(v)) = (t_opt, v_opt) {
+            if !v.is_finite() || v < 0.0 {
+                crate::points::error_hint(
+                    format!("yunbao: counter value ({}) must be finite and >= 0", v),
+                    "Counters must be finite non-negative numbers.",
+                );
+            }
+            pts.push(Pt { ts: ts_us(t), v, epoch: None });
+        }
+    }
+    summarize(&pts, pol, None, None)
+}

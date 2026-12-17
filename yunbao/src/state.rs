@@ -349,3 +349,51 @@ fn bucket_state_duration(
     }
     TableIterator::new(rows)
 }
+
+/// Build a state_state directly from parallel (ts[], state[]) arrays without unnest + re-aggregate.
+#[pg_extern(immutable, parallel_safe)]
+fn state_from_arrays(
+    ts: Option<pgrx::Array<TimestampWithTimeZone>>,
+    states: Option<pgrx::Array<&str>>,
+) -> Option<state_state> {
+    let (ts, states) = (ts?, states?);
+    if ts.len() != states.len() {
+        error_hint(
+            format!("yunbao: state_from_arrays array length mismatch ({} vs {})", ts.len(), states.len()),
+            "Ensure ts[] and state[] have identical length (e.g. from aligned array_agg calls).",
+        );
+    }
+    let mut v: Vec<(i64, String)> = Vec::with_capacity(ts.len());
+    for (t_opt, s_opt) in ts.iter().zip(states.iter()) {
+        if let (Some(t), Some(s)) = (t_opt, s_opt) {
+            v.push((ts_us(t), s.to_string()));
+        }
+    }
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut out_ts = Vec::with_capacity(v.len());
+    let mut out_st = Vec::with_capacity(v.len());
+    for (t, s) in v {
+        if let Some(&last_t) = out_ts.last() {
+            if last_t == t {
+                if out_st.last().map(|x: &String| x.as_str()) == Some(s.as_str()) {
+                    continue;
+                }
+                error_hint(
+                    format!(
+                        "yunbao: duplicate timestamp {} with different states ('{}' vs '{}')",
+                        us_ts(t).to_iso_string_with_timezone("UTC").unwrap_or_default(),
+                        out_st.last().unwrap(),
+                        s
+                    ),
+                    "Deduplicate conflicting state records at the same timestamp before calling state_from_arrays.",
+                );
+            }
+        }
+        out_ts.push(t);
+        out_st.push(s);
+    }
+    Some(state_state { v: 1, ts: out_ts, states: out_st })
+}

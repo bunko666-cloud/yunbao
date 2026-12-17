@@ -14,9 +14,11 @@
 
 ## 核心能力
 
-- **累計計數器（`counter_agg` / `rollup`）**：依時間排序、支援 `reset` 與 `ignore` 政策、換表 `epoch` 感知、計數器溢位回繞（`rollover_max` + `rollover_step` + `rollover_near_max` / `rollover_near_zero`），並可存表後以 `rollup` 安全合併（預設拒絕重疊與不相鄰，或明示 `skip_identical` / `skip` / `bridge`）。
+- **累計計數器（`counter_agg` / `rollup`，支援 `float8` 與精確 `bigint`/`int4` 多載）**：依時間排序、支援 `reset` 與 `ignore` 政策、換表 `epoch` 感知、計數器溢位回繞（`rollover_max` + `rollover_step` + `rollover_near_max` / `rollover_near_zero`），並可存表後以 `rollup` 安全合併（預設拒絕重疊與不相鄰，或明示 `skip_identical` / `skip` / `bridge`）。
 - **時間桶用量與需量（`counter_series_agg` / `bucket_usage` / `bucket_usage_ranges` / `bucket_demand`）**：支援名目格點對齊（`snap` / `snap_tolerance`）、大缺口模式（`on_gap => 'interpolate' | 'null'`）、`unknown_seconds`、`rollover_count` 與分級 `status`（`no_data > epoch_change > gap > partial > ok`）。
-- **不累計訊號時間積分（`series_agg` / `integral` / `time_weighted_avg` / `bucket_integral`）**：支援梯形（`linear`）與左端點階梯（`locf`）積分、自訂時間單位（例如 W 配 `'1 hour'` 直接得 Wh），並在間隔超過 `max_gap` 時誠實跳過斷電空窗。
+- **不累計訊號時間積分與門檻超標時數（`series_agg` / `integral` / `time_weighted_avg` / `bucket_integral` / `time_in_range` / `bucket_time_in_range`）**：支援梯形（`linear`，含精確交點插值）與階梯（`locf`）、自訂時間單位（例如 W 配 `'1 hour'` 直接得 Wh），並在間隔超過 `max_gap` 時誠實跳過斷電空窗。
+- **離散狀態持續時間（`state_agg` / `state_duration` / `bucket_state_duration`）**：統計 `UP`/`DEGRADED`/`DOWN` 或 `ON`/`OFF` 等狀態各維持多久，斷線空窗誠實歸入 `is_unknown = true`。
+- **陣列壓縮表直算（`series_from_arrays` / `state_from_arrays` / `counter_from_arrays`）**：針對 `array_agg()` 壓縮存表的 `(ts[], val[])` 欄位，免 `unnest()` 展開直接運算。
 - **固定格點重取樣與資料品質（`resample` / `quality_agg`）**：LOCF / 線性重取樣與陳舊值留空；偵測缺口、負差、單點突波（支援 `delta` 與 `rate` 兩種模式）與凹陷。
 - **時區與日光節約時間（`time_bucket` / `time_bucket_range`）**：日、月依牆鐘切，純時間寬度依絕對時間切；附語意一致的 Rust 交叉驗證版 `time_bucket_rs`。
 - **可讀除錯狀態（`explain`）**：任何狀態皆可輸出固定 UTC 的 `jsonb` 檢視內容。
@@ -71,8 +73,9 @@ FROM (
 ## 文件與應用案例
 
 - **使用手冊**：[`docs/MANUAL.md`](docs/MANUAL.md)
-- **自包含應用案例與功能測試（S01–S11）**：[`scenarios/examples/`](scenarios/examples/)
-  - 涵蓋：格點對齊、批次重跑去重、TOU 時間電價、月報 `skip` vs `bridge`、斷線補傳品質檢查、換表空窗、需量 `on_gap`、跨國 DST、`explain()` 除錯、智慧燈具累計＋瞬時雙對照、網卡 32-bit wrap。
+- **自包含應用案例與功能測試（S01–S16）**：[`scenarios/examples/`](scenarios/examples/)
+  - 涵蓋：格點對齊、批次重跑去重、TOU 時間電價、非相鄰 `skip` vs `bridge`、斷線補傳品質檢查、換表空窗、需量 `on_gap`、跨國 DST、`explain()` 除錯、智慧燈具累計＋瞬時雙對照、32-bit 網卡 wrap、PostgreSQL `pg_stat_database` 監控、冷鏈溫控超標時數、主機 SLO 狀態持續時間、64-bit 超過 \(2^{53}\) 精確計數器，以及 `array_agg()` 壓縮表免展開直算。
+- **Python / NumPy 獨立數學對照腳本**：[`scenarios/oracle_compare.py`](scenarios/oracle_compare.py)（使用 `numpy.trapezoid` 與獨立參考實作進行亂序隨機比對）。
   - 在任何已安裝 `yunbao` 的 PostgreSQL 19 資料庫執行全部案例：
     ```bash
     ./scenarios/examples/run_all.sh <your_database>

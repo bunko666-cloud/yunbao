@@ -607,3 +607,39 @@ fn bucket_time_in_range(
     }
     TableIterator::new(rows)
 }
+
+/// Build a series_state directly from parallel (ts[], val[]) arrays without unnest + re-aggregate.
+#[pg_extern(immutable, parallel_safe)]
+fn series_from_arrays(
+    ts: Option<pgrx::Array<TimestampWithTimeZone>>,
+    vals: Option<pgrx::Array<f64>>,
+) -> Option<series_state> {
+    let (ts, vals) = (ts?, vals?);
+    if ts.len() != vals.len() {
+        crate::points::error_hint(
+            format!("yunbao: series_from_arrays array length mismatch ({} vs {})", ts.len(), vals.len()),
+            "Ensure ts[] and val[] have identical length (e.g. from aligned array_agg calls).",
+        );
+    }
+    let mut pts = Vec::with_capacity(ts.len());
+    for (t_opt, v_opt) in ts.iter().zip(vals.iter()) {
+        if let (Some(t), Some(v)) = (t_opt, v_opt) {
+            if !v.is_finite() {
+                crate::points::error_hint(
+                    "yunbao: series_from_arrays values must be finite".to_string(),
+                    "Filter out NaN/Infinity values before calling series_from_arrays.",
+                );
+            }
+            pts.push(Pt { ts: ts_us(t), v, epoch: None });
+        }
+    }
+    let sd = sort_dedup(&pts, true);
+    if sd.pts.is_empty() {
+        return None;
+    }
+    Some(series_state {
+        v: 1,
+        ts: sd.pts.iter().map(|p| p.ts).collect(),
+        vals: sd.pts.iter().map(|p| p.v).collect(),
+    })
+}
