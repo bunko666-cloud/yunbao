@@ -81,12 +81,12 @@ FROM (
     ./scenarios/examples/run_all.sh <your_database>
     ```
 
-## 作者與參與
+## Contributors（作者與貢獻者）
 
-本專案由人類與 AI 共同設計、實作與驗證：
+本專案由人類與 AI 共同設計、實作與驗證，完整說明見 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)：
 
-- **kanazawa bunko（張友謙）**
-- **Grokbot（RustBoy）**
+- **kanazawa bunko（張友謙）**（[@bunko666-cloud](https://github.com/bunko666-cloud)）
+- **Grok Bot（RustBoy）**
 
 ## 授權
 
