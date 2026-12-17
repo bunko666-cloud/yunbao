@@ -107,3 +107,254 @@ fn resample(
         resample_core(&s.ts, &s.vals, a, b, step_us, linear, stale).into_iter().map(|(t, v)| (us_ts(t), v)).collect();
     TableIterator::new(rows)
 }
+
+// ---------------------------------------------------------------------------
+// v0.4.0-dev: integral, time_weighted_avg, bucket_integral
+// ---------------------------------------------------------------------------
+
+fn validate_series(s: &series_state) {
+    if s.v != 1 {
+        error!("yunbao: unsupported series_state version {}", s.v);
+    }
+    if s.ts.len() != s.vals.len() || s.ts.windows(2).any(|w| w[0] >= w[1]) {
+        error!("yunbao: invalid series_state (ts must be strictly increasing and match vals)");
+    }
+}
+
+fn parse_integral_method(method: &str) -> bool {
+    match method.trim().to_ascii_lowercase().as_str() {
+        "linear" => true,
+        "locf" => false,
+        other => crate::points::error_hint(
+            format!("yunbao: unknown integral method \"{other}\" (expected 'linear' or 'locf')"),
+            "Use method 'linear' or 'locf'.",
+        ),
+    }
+}
+
+fn parse_integral_max_gap(max_gap: Option<Interval>) -> Option<i64> {
+    max_gap.map(|iv| {
+        let u = interval_us(&iv, "max_gap");
+        if u < 0 {
+            crate::points::error_hint(
+                "yunbao: max_gap must be >= 0".to_string(),
+                "Pass a non-negative interval for max_gap, or NULL for no limit.",
+            );
+        }
+        u
+    })
+}
+
+fn parse_integral_unit(unit: &Interval) -> i64 {
+    let u = interval_us(unit, "unit");
+    if u <= 0 {
+        crate::points::error_hint(
+            "yunbao: unit must be > 0".to_string(),
+            "Pass a positive interval for unit, such as '1 second' or '1 hour'.",
+        );
+    }
+    u
+}
+
+/// Integrate (ts, vals) over all segments with dt <= max_gap.
+/// Returns (area_in_value_times_us, covered_us).
+pub fn integral_core(ts: &[i64], vals: &[f64], linear: bool, max_gap: Option<i64>) -> (f64, i64) {
+    if ts.len() < 2 {
+        return (0.0, 0);
+    }
+    let mut area_us = 0.0_f64;
+    let mut covered_us: i64 = 0;
+    for i in 0..(ts.len() - 1) {
+        let dt = ts[i + 1] - ts[i];
+        if max_gap.map_or(false, |g| dt > g) {
+            continue;
+        }
+        let avg = if linear { 0.5 * (vals[i] + vals[i + 1]) } else { vals[i] };
+        area_us += avg * (dt as f64);
+        covered_us += dt;
+    }
+    (area_us, covered_us)
+}
+
+#[derive(Debug, Clone)]
+pub struct BucketIntegralRow {
+    pub start: i64,
+    pub end: i64,
+    pub integral: Option<f64>,
+    pub covered_s: f64,
+    pub gap_s: f64,
+    pub readings: i64,
+    pub status: &'static str,
+}
+
+pub fn eval_bucket_integral(
+    ts: &[i64],
+    vals: &[f64],
+    b0: i64,
+    b1: i64,
+    linear: bool,
+    max_gap: Option<i64>,
+    unit_us: i64,
+) -> BucketIntegralRow {
+    let lo_idx = ts.partition_point(|&t| t < b0);
+    let hi_idx = ts.partition_point(|&t| t < b1);
+    let readings = (hi_idx - lo_idx) as i64;
+
+    let mut area_us = 0.0_f64;
+    let mut covered_us: i64 = 0;
+    let mut gap_us: i64 = 0;
+
+    if ts.len() >= 2 {
+        // First segment i with ts[i+1] > b0
+        let first_seg = ts.partition_point(|&t| t <= b0).saturating_sub(1);
+        for i in first_seg..(ts.len() - 1) {
+            let t0 = ts[i];
+            let t1 = ts[i + 1];
+            if t0 >= b1 {
+                break;
+            }
+            if t1 <= b0 {
+                continue;
+            }
+            let ov0 = t0.max(b0);
+            let ov1 = t1.min(b1);
+            let ov = ov1 - ov0;
+            if ov <= 0 {
+                continue;
+            }
+            let dt = t1 - t0;
+            if max_gap.map_or(false, |g| dt > g) {
+                gap_us += ov;
+                continue;
+            }
+            covered_us += ov;
+            if linear {
+                let dv = vals[i + 1] - vals[i];
+                let dtf = dt as f64;
+                let v0 = vals[i] + dv * ((ov0 - t0) as f64 / dtf);
+                let v1 = vals[i] + dv * ((ov1 - t0) as f64 / dtf);
+                area_us += 0.5 * (v0 + v1) * (ov as f64);
+            } else {
+                area_us += vals[i] * (ov as f64);
+            }
+        }
+    }
+
+    let integral = if covered_us == 0 { None } else { Some(area_us / (unit_us as f64)) };
+    let status = if covered_us == 0 {
+        "no_data"
+    } else if gap_us > 0 {
+        "gap"
+    } else if covered_us < (b1 - b0) {
+        "partial"
+    } else {
+        "ok"
+    };
+
+    BucketIntegralRow {
+        start: b0,
+        end: b1,
+        integral,
+        covered_s: (covered_us as f64) / 1_000_000.0,
+        gap_s: (gap_us as f64) / 1_000_000.0,
+        readings,
+        status,
+    }
+}
+
+/// Time integral of a gauge series_state, skipping segments longer than max_gap.
+#[pg_extern(immutable, parallel_safe)]
+fn integral(
+    s: Option<series_state>,
+    method: default!(Option<&str>, "'linear'"),
+    max_gap: default!(Option<Interval>, "NULL"),
+    unit: default!(Option<Interval>, "'1 second'"),
+) -> Option<f64> {
+    let s = s?;
+    validate_series(&s);
+    let linear = parse_integral_method(method.unwrap_or("linear"));
+    let gap = parse_integral_max_gap(max_gap);
+    let unit_iv = unit.unwrap_or_else(|| Interval::from_seconds(1.0));
+    let unit_us = parse_integral_unit(&unit_iv);
+    let (area_us, covered_us) = integral_core(&s.ts, &s.vals, linear, gap);
+    if covered_us == 0 {
+        None
+    } else {
+        Some(area_us / (unit_us as f64))
+    }
+}
+
+/// Time-weighted average of a gauge series_state over valid (non-gap) segments.
+#[pg_extern(immutable, parallel_safe)]
+fn time_weighted_avg(
+    s: Option<series_state>,
+    method: default!(Option<&str>, "'linear'"),
+    max_gap: default!(Option<Interval>, "NULL"),
+) -> Option<f64> {
+    let s = s?;
+    validate_series(&s);
+    let linear = parse_integral_method(method.unwrap_or("linear"));
+    let gap = parse_integral_max_gap(max_gap);
+    let (area_us, covered_us) = integral_core(&s.ts, &s.vals, linear, gap);
+    if covered_us == 0 {
+        None
+    } else {
+        Some(area_us / (covered_us as f64))
+    }
+}
+
+/// Per-bucket time integral on the fixed grid [start, stop) with step width.
+#[pg_extern(immutable, parallel_safe)]
+fn bucket_integral(
+    s: Option<series_state>,
+    start: Option<TimestampWithTimeZone>,
+    stop: Option<TimestampWithTimeZone>,
+    width: Option<Interval>,
+    method: default!(Option<&str>, "'linear'"),
+    max_gap: default!(Option<Interval>, "NULL"),
+    unit: default!(Option<Interval>, "'1 second'"),
+) -> TableIterator<
+    'static,
+    (
+        name!(bucket_start, TimestampWithTimeZone),
+        name!(bucket_end, TimestampWithTimeZone),
+        name!(integral, Option<f64>),
+        name!(covered_seconds, f64),
+        name!(gap_seconds, f64),
+        name!(readings, i64),
+        name!(status, String),
+    ),
+> {
+    let empty: Vec<(TimestampWithTimeZone, TimestampWithTimeZone, Option<f64>, f64, f64, i64, String)> = Vec::new();
+    let (Some(s), Some(start), Some(stop), Some(width)) = (s, start, stop, width) else {
+        return TableIterator::new(empty);
+    };
+    validate_series(&s);
+    let linear = parse_integral_method(method.unwrap_or("linear"));
+    let gap = parse_integral_max_gap(max_gap);
+    let unit_iv = unit.unwrap_or_else(|| Interval::from_seconds(1.0));
+    let unit_us = parse_integral_unit(&unit_iv);
+    let w = interval_us(&width, "width");
+    if w <= 0 {
+        crate::points::error_hint(
+            "yunbao: width must be > 0".to_string(),
+            "Pass a positive interval for width, such as '15 minutes' or '1 hour'.",
+        );
+    }
+    let (a0, b0) = (ts_us(start), ts_us(stop));
+    if b0 > a0 && (b0 - a0) / w > 10_000_000 {
+        error!("yunbao: bucket_integral grid would exceed 10,000,000 buckets");
+    }
+    let mut rows = Vec::new();
+    let mut t = a0;
+    while t < b0 {
+        let e = match t.checked_add(w) {
+            Some(e) => e,
+            None => break,
+        };
+        let b = eval_bucket_integral(&s.ts, &s.vals, t, e, linear, gap, unit_us);
+        rows.push((us_ts(b.start), us_ts(b.end), b.integral, b.covered_s, b.gap_s, b.readings, b.status.to_string()));
+        t = e;
+    }
+    TableIterator::new(rows)
+}

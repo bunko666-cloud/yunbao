@@ -1,4 +1,4 @@
-comment = 'yunbao (雲豹): time-series aggregates for PostgreSQL (v0.3 prototype, not released)'
+comment = 'yunbao (雲豹): time-series aggregates for PostgreSQL (v0.4-dev prototype, not released)'
 default_version = '@CARGO_VERSION@'
 module_pathname = '$libdir/yunbao'
 relocatable = false
