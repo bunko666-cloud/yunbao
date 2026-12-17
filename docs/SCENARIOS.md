@@ -1,5 +1,7 @@
 # 雲豹 yunbao — 應用情境清單（SCENARIOS，草稿）
 
+<p><a href="SCENARIOS.en.md">English</a> | <strong>繁體中文</strong></p>
+
 > 建立：2026-12-16 08:03 臺北（草稿，**待謙哥討論**：增刪情境、調整順序）。
 > 依據：DESIGN.md（第 14、15 節）、MANUAL_TODO.md（15 項）、TEST_LIST.md、VERIFICATION_LOG.md、sql/ 驗證腳本與 yunbao/src/lib.rs 的函式定義。函式簽名照 v0.3.0（HEAD c987eb7）的程式碼抄寫。
 > 本文件**沒有執行任何新測試或 SQL**；文中引用的數字全部來自 VERIFICATION_LOG.md 已通過的紀錄。

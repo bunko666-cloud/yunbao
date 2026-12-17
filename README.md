@@ -2,35 +2,49 @@
   <img src="assets/yunbao-logo.png" alt="yunbao (雲豹) logo" width="220" />
 </p>
 
-<h1 align="center">雲豹 yunbao</h1>
+<h1 align="center">yunbao (雲豹)</h1>
 
 <p align="center">
-  給累計讀數與時序訊號用的 PostgreSQL 19 擴充（Rust / pgrx，<code>0.4.0</code>）
+  <strong>Time-series, counter, and state analytics extension for PostgreSQL 19 (Rust / pgrx, <code>v0.4.0</code>)</strong>
+</p>
+
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
 ---
 
-**雲豹（yunbao）** 專注在真實世界裡最常踩坑的儀表與時序資料問題：無線亂序到達、批次重跑重複、抄表時間抖動、設備重啟與換表空窗、計數器溢位回繞（wrap / rollover）、跨時區與日光節約時間，以及瞬時功率對時間的誠實積分。
+**yunbao (雲豹)** is a PostgreSQL 19 extension written in Rust (`pgrx`) focused on real-world telemetry, utility metering, and operational time-series pitfalls: out-of-order wireless packets, duplicate batch replays, clock jitter, meter replacements, counter wraparound/rollover, Daylight Saving Time (23h/25h days), honest gap handling, and in-database ASOF lookups without exporting data to external engines.
 
-## 核心能力
+## Key Capabilities (`v0.4.0`)
 
-- **累計計數器（`counter_agg` / `rollup`，支援 `float8` 與精確 `bigint`/`int4` 多載）**：依時間排序、支援 `reset` 與 `ignore` 政策、換表 `epoch` 感知、計數器溢位回繞（`rollover_max` + `rollover_step` + `rollover_near_max` / `rollover_near_zero`），並可存表後以 `rollup` 安全合併（預設拒絕重疊與不相鄰，或明示 `skip_identical` / `skip` / `bridge`）。
-- **時間桶用量與需量（`counter_series_agg` / `bucket_usage` / `bucket_usage_ranges` / `bucket_demand`）**：支援名目格點對齊（`snap` / `snap_tolerance`）、大缺口模式（`on_gap => 'interpolate' | 'null'`）、`unknown_seconds`、`rollover_count` 與分級 `status`（`no_data > epoch_change > gap > partial > ok`）。
-- **不累計訊號時間積分與門檻超標時數（`series_agg` / `integral` / `time_weighted_avg` / `bucket_integral` / `time_in_range` / `bucket_time_in_range`）**：支援梯形（`linear`，含精確交點插值）與階梯（`locf`）、自訂時間單位（例如 W 配 `'1 hour'` 直接得 Wh），並在間隔超過 `max_gap` 時誠實跳過斷電空窗。
-- **離散狀態持續時間（`state_agg` / `state_duration` / `bucket_state_duration`）**：統計 `UP`/`DEGRADED`/`DOWN` 或 `ON`/`OFF` 等狀態各維持多久，斷線空窗誠實歸入 `is_unknown = true`。
-- **陣列壓縮表直算（`series_from_arrays` / `state_from_arrays` / `counter_from_arrays`）**：針對 `array_agg()` 壓縮存表的 `(ts[], val[])` 欄位，免 `unnest()` 展開直接運算。
-- **固定格點重取樣與資料品質（`resample` / `quality_agg`）**：LOCF / 線性重取樣與陳舊值留空；偵測缺口、負差、單點突波（支援 `delta` 與 `rate` 兩種模式）與凹陷。
-- **時區與日光節約時間（`time_bucket` / `time_bucket_range`）**：日、月依牆鐘切，純時間寬度依絕對時間切；附語意一致的 Rust 交叉驗證版 `time_bucket_rs`。
-- **可讀除錯狀態（`explain`）**：任何狀態皆可輸出固定 UTC 的 `jsonb` 檢視內容。
+- **Cumulative Counters (`counter_agg` / `rollup`, `float8` and exact 64-bit `bigint`/`int4` overloads)**:
+  - Out-of-order sorting, `reset` vs `ignore` drop policies, meter-swap `epoch` tracking, explicit `rollover_max` / `rollover_step` / `rollover_near_max` / `rollover_near_zero` wraparound detection.
+  - Exact 64-bit/32-bit integer counter state (`icounter_state`) using internal `i128` arithmetic returning `numeric` — no `float8` precision loss above $2^{53}$.
+  - Safe `rollup` of persisted states: rejects overlapping or non-adjacent ranges by default, or explicitly accepts `'skip_identical'`, `'skip'`, or `'bridge'` (preventing non-adjacent Time-of-Use peak inflation).
+- **Bucketed Usage & Demand (`counter_series_agg` / `bucket_usage` / `bucket_usage_ranges` / `bucket_demand`)**:
+  - Nominal grid snapping (`snap` / `snap_tolerance`), gap strategies (`on_gap => 'interpolate' | 'null'`), `unknown_seconds`, `rollover_count`, and prioritized `status` (`no_data > epoch_change > gap > partial > ok`).
+- **Continuous Signals, Integration & Threshold Exposure (`series_agg` / `integral` / `time_weighted_avg` / `bucket_integral` / `time_in_range` / `bucket_time_in_range`)**:
+  - Trapezoidal (`linear`, with exact threshold crossing interpolation) and step (`locf`) semantics, custom output units (e.g., Watts with `'1 hour'` directly yields Wh), and honest `max_gap` skipping during outages.
+- **Discrete State Durations & Gaps-and-Islands (`state_agg` / `state_duration` / `bucket_state_duration` / `state_episodes`)**:
+  - Track how long hosts or equipment stayed `UP` / `DEGRADED` / `DOWN` (or `ON` / `OFF`), merge consecutive runs into episodes, and honestly attribute missing heartbeats (`dt > max_gap`) to `is_unknown = true`.
+- **In-Database ASOF Lookup & Resampling (`value_at` / `values_at` / `state_at` / `resample`)**:
+  - Single-point and batch array ASOF queries supporting both `locf` and `linear` interpolation, never extrapolating before the first point, and enforcing `max_gap` staleness guards.
+- **Trend Forecasting, Visual Downsampling & Bucket Stats (`linear_trend` / `predict_at` / `lttb` / `bucket_ohlc` / `time_weighted_stats`)**:
+  - OLS linear regression anchored at `origin_ts` (avoiding epoch-microsecond overflow), Largest-Triangle-Three-Buckets (`lttb`) peak-preserving downsampling, per-bucket OHLC, and exact continuous time-weighted standard deviation.
+- **Zero-Unnest Array Entrypoints (`series_from_arrays` / `state_from_arrays` / `counter_from_arrays`)**:
+  - Operate directly on array-packed `(ts[], val[])` tables without `unnest()`.
+- **Timezone & DST Bucketing, Data Quality & Debugging (`time_bucket` / `time_bucket_range` / `quality_agg` / `explain`)**:
+  - Wall-clock day/month bucketing across DST transitions (23h/25h days in e.g. `Europe/Berlin`) with Rust cross-check `time_bucket_rs`; gap/spike/negative-delta anomaly detection; fixed-UTC `jsonb` state inspection via `explain()`.
 
-## 快速上手
+## Quick Start
 
 ```sql
 CREATE EXTENSION yunbao;
 SELECT yunbao.yunbao_version();  -- 0.4.0
 ```
 
-### 1. 累計計數器（含 32-bit 封包溢位回繞與亂序到達）
+### 1. Cumulative Counter (32-bit Wraparound + Out-of-Order Packets)
 
 ```sql
 SELECT yunbao.delta(cs)          AS total_pkts,
@@ -50,7 +64,7 @@ FROM (
 -- total_pkts = 2796, wraps = 1, non_wrap_drops = 1
 ```
 
-### 2. 不累計瞬時功率（跳過斷電空窗，W 直接積出 Wh）
+### 2. Continuous Power Integration (Honest Outage Skipping, W → Wh)
 
 ```sql
 SELECT yunbao.integral(s, 'linear', '45 minutes', '1 hour') AS wh,
@@ -61,7 +75,7 @@ FROM (
     ('2026-12-17 00:00+08'::timestamptz, 100::float8),
     ('2026-12-17 00:30+08', 200),
     ('2026-12-17 01:00+08', 200),
-    -- 01:00..03:00 外部斷電 2 小時（> 45 minutes，跳過不積分）
+    -- 01:00..03:00 outage (2h > 45m max_gap -> skipped honestly)
     ('2026-12-17 03:00+08',  50),
     ('2026-12-17 03:30+08',  50),
     ('2026-12-17 04:00+08',  50)
@@ -70,31 +84,59 @@ FROM (
 -- wh = 225, avg_watts = 112.5
 ```
 
-## 文件與應用案例
+### 3. In-Database ASOF Lookup with `max_gap` Staleness Guard
 
-- **使用手冊**：[`docs/MANUAL.md`](docs/MANUAL.md)
-- **自包含應用案例與功能測試（S01–S16）**：[`scenarios/examples/`](scenarios/examples/)
-  - 涵蓋：格點對齊、批次重跑去重、TOU 時間電價、非相鄰 `skip` vs `bridge`、斷線補傳品質檢查、換表空窗、需量 `on_gap`、跨國 DST、`explain()` 除錯、智慧燈具累計＋瞬時雙對照、32-bit 網卡 wrap、PostgreSQL `pg_stat_database` 監控、冷鏈溫控超標時數、主機 SLO 狀態持續時間、64-bit 超過 \(2^{53}\) 精確計數器，以及 `array_agg()` 壓縮表免展開直算。
-- **Python / NumPy 獨立數學對照腳本**：[`scenarios/oracle_compare.py`](scenarios/oracle_compare.py)（使用 `numpy.trapezoid` 與獨立參考實作進行亂序隨機比對）。
-  - 在任何已安裝 `yunbao` 的 PostgreSQL 19 資料庫執行全部案例：
-    ```bash
-    ./scenarios/examples/run_all.sh <your_database>
-    ```
+```sql
+WITH s AS (
+  SELECT yunbao.series_agg(ts, temp_c) AS st
+  FROM (VALUES
+    ('2026-12-17 10:00+08'::timestamptz, 22.0::float8),
+    ('2026-12-17 10:05+08',              25.0),
+    ('2026-12-17 10:35+08',              31.0)  -- 30-min sensor outage
+  ) v(ts, temp_c)
+)
+SELECT yunbao.value_at(st, '2026-12-17 10:02:30+08', 'linear', '10 minutes') AS normal_point, -- 23.5
+       yunbao.value_at(st, '2026-12-17 10:20:00+08', 'linear', '10 minutes') AS outage_point  -- NULL
+FROM s;
+```
 
-## Contributors（作者與貢獻者）
+## Documentation & Scenarios
 
-本專案由人類與 AI 共同設計、實作與驗證，完整說明見 [`CONTRIBUTORS.md`](CONTRIBUTORS.md)：
+| Document | English | 繁體中文 |
+| --- | --- | --- |
+| User Manual (`v0.4.0`) | [`docs/MANUAL.en.md`](docs/MANUAL.en.md) | [`docs/MANUAL.md`](docs/MANUAL.md) |
+| Real-World Scenarios (`S01`–`S21`) | [`docs/SCENARIOS.en.md`](docs/SCENARIOS.en.md) | [`docs/SCENARIOS.md`](docs/SCENARIOS.md) |
+| Changelog | [`CHANGES.md`](CHANGES.md) | [`CHANGES.md`](CHANGES.md) |
+| Contributors | [`CONTRIBUTORS.md`](CONTRIBUTORS.md) | [`CONTRIBUTORS.md`](CONTRIBUTORS.md) |
 
-- **kanazawa bunko（張友謙）**（[@bunko666-cloud](https://github.com/bunko666-cloud)）
+## Verification
+
+- **21 Self-Contained SQL Scenarios (`S01`–`S21`)**: [`scenarios/examples/`](scenarios/examples/)
+  ```bash
+  ./scenarios/examples/run_all.sh <your_database>
+  ```
+- **Dual-Engine Differential Oracles**:
+  - **Python 3.12 + NumPy** ([`scenarios/oracle_compare.py`](scenarios/oracle_compare.py)): 51/51 (100%) public `yunbao` functions audited against `pg_proc` and cross-checked with randomized out-of-order inputs (`tol <= 1e-8`, exact `= 0` for `bigint`).
+  - **R 4.6.2** ([`scenarios/oracle_compare.R`](scenarios/oracle_compare.R)): independent verification against R `lm()`, `approx()`, `rle()`, `diff()`, continuous integrals/stddev, and `POSIXct` `Europe/Berlin` DST transitions.
+- **Upgrade Verification**: Clean `0.3.0 → 0.4.0` upgrade script (`sql/yunbao--0.3.0--0.4.0.sql`) verified with 0-line `pg_proc` catalog diff against fresh `0.4.0` install.
+
+## Blog Tutorials (Traditional Chinese)
+
+- [Part 1: Smart Meter & Time-of-Use Pitfalls (Snap, 4.6x Peak Inflation, Meter Swap, Outage Demand)](https://bunko666-cloud.github.io/posts/yunbao01-pg19-smart-meter-tou/)
+- [Part 2: No Native ASOF JOIN in PostgreSQL? Irregular Sampling, Linear Interpolation & `max_gap`](https://bunko666-cloud.github.io/posts/yunbao02-pg19-asof-join-resample/)
+- [Part 3: Cold-Chain Warehouses & Host SLO (`time_in_range`, `state_duration`, `state_episodes`)](https://bunko666-cloud.github.io/posts/yunbao03-pg19-cold-chain-host-slo/)
+- [Part 4: 64-bit NIC Counters, 32-bit Wraparound & `pg_stat_database` Precision Above $2^{53}$](https://bunko666-cloud.github.io/posts/yunbao04-pg19-64bit-counter-pg-stat/)
+- [Part 5: Capacity Forecasting & Dashboards (`linear_trend`, `predict_at`, `lttb`, `bucket_ohlc`, `time_weighted_stats`)](https://bunko666-cloud.github.io/posts/yunbao05-pg19-capacity-forecast-lttb-ohlc/)
+- [Part 6: Multi-Region DST (23h/25h Days), Batch Replay Dedup & Array-Packed Tables](https://bunko666-cloud.github.io/posts/yunbao06-pg19-dst-dedup-array-packed/)
+- [Bonus: Rewriting Cold-Chain Fleet ASOF JOIN with yunbao (Semantic Comparison vs LATERAL & DuckDB)](https://bunko666-cloud.github.io/posts/yunbao-pg19-asof-join-cold-chain-rewrite/)
+
+## Contributors
+
+Designed, implemented, and verified collaboratively by human and AI contributors (see [`CONTRIBUTORS.md`](CONTRIBUTORS.md)):
+
+- **kanazawa bunko（張友謙）** ([@bunko666-cloud](https://github.com/bunko666-cloud))
 - **Grok Bot（RustBoy）**
 
-## 授權
+## License
 
-採用 [PostgreSQL License](LICENSE)。
-
-## 0.4.0 新增功能
-- **時間區間與離散狀態**：`time_in_range` / `bucket_time_in_range`、`state_agg` / `state_duration` / `bucket_state_duration` / `state_episodes`
-- **精確 64 位元整數計數器**：`counter_agg(timestamptz, bigint|int4)`（`i128` 精確運算回傳 `numeric`，無 `float8` \(2^{53}\) 精度遺失）
-- **陣列封裝直接入口**：`series_from_arrays`、`state_from_arrays`、`counter_from_arrays`
-- **ASOF / 趨勢 / 降採樣 / 統計**：`value_at` / `values_at` / `state_at`、`linear_trend` / `predict_at`、`lttb`、`bucket_ohlc` / `time_weighted_stats`
-- **驗證規模**：21 支真實情境 SQL 案例（`S01`–`S21`）＋ Python/NumPy 亂序隨機對照驗證器（`scenarios/oracle_compare.py`）
+Licensed under the [PostgreSQL License](LICENSE).

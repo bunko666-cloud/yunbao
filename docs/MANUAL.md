@@ -1,7 +1,9 @@
-# 雲豹 yunbao 使用手冊（0.4.0 草稿）
+# 雲豹 yunbao 使用手冊（`v0.4.0`）
+
+<p><a href="MANUAL.en.md">English</a> | <strong>繁體中文</strong></p>
 
 > 草稿，2026-12-17 臺北。對象是第一次使用雲豹的人。
-> 環境：PostgreSQL 19.0。雲豹 0.4.0 目前只支援 PostgreSQL 19，尚未發布。
+> 環境：PostgreSQL 19.0。雲豹 0.4.0 目前支援 PostgreSQL 19。
 > 範例數字來自 2026-12-17 在 PostgreSQL 19.0 上實際執行的結果。
 
 ## 1. 雲豹做什麼
