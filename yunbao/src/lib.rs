@@ -10,6 +10,7 @@ pub mod explain;
 pub mod points;
 pub mod quality;
 pub mod series;
+pub mod state;
 pub mod tbucket;
 pub mod usage;
 
@@ -56,6 +57,11 @@ CREATE AGGREGATE series_agg(ts timestamptz, value double precision) (
     SFUNC = yb_points_trans, STYPE = internal, FINALFUNC = yb_series_final,
     COMBINEFUNC = yb_points_combine, SERIALFUNC = yb_points_serial,
     DESERIALFUNC = yb_points_deserial, PARALLEL = SAFE);
+-- state_agg -----------------------------------------------------------------
+CREATE AGGREGATE state_agg(ts timestamptz, state text) (
+    SFUNC = yb_state_trans, STYPE = internal, FINALFUNC = yb_state_final,
+    COMBINEFUNC = yb_state_combine, SERIALFUNC = yb_state_serial,
+    DESERIALFUNC = yb_state_deserial, PARALLEL = SAFE);
 -- quality -------------------------------------------------------------------
 CREATE AGGREGATE quality_agg(ts timestamptz, value double precision, max_gap interval, spike_threshold double precision) (
     SFUNC = yb_quality_trans, STYPE = internal, FINALFUNC = yb_quality_final,

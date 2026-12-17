@@ -3,6 +3,7 @@
 use crate::counter::{counter_state, validate as validate_counter};
 use crate::points::us_ts;
 use crate::series::series_state;
+use crate::state::{state_state, validate_state};
 use crate::usage::{counter_series_state, validate as validate_cseries};
 use pgrx::prelude::*;
 use pgrx::JsonB;
@@ -97,6 +98,23 @@ fn explain_series(s: series_state) -> JsonB {
     let points: Vec<Value> = (0..n).map(|i| json!({"ts": t(s.ts[i]), "val": s.vals[i]})).collect();
     JsonB(json!({
         "type": "series_state",
+        "timezone": "UTC",
+        "v": s.v,
+        "n": n,
+        "first_ts": t(s.ts[0]),
+        "last_ts": t(s.ts[n - 1]),
+        "span_seconds": (s.ts[n - 1] - s.ts[0]) as f64 / 1e6,
+        "points": points,
+    }))
+}
+
+#[pg_extern(stable, parallel_safe, name = "explain")]
+fn explain_state(s: state_state) -> JsonB {
+    validate_state(&s);
+    let n = s.ts.len();
+    let points: Vec<Value> = (0..n).map(|i| json!({"ts": t(s.ts[i]), "state": s.states[i]})).collect();
+    JsonB(json!({
+        "type": "state_state",
         "timezone": "UTC",
         "v": s.v,
         "n": n,
