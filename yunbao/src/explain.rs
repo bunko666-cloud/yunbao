@@ -1,6 +1,7 @@
 //! explain(state) -> jsonb: human-readable view of public states (D3, DESIGN 15.1).
 //! States keep int8 microseconds; explain renders times as UTC text and marks the output timezone UTC.
 use crate::counter::{counter_state, validate as validate_counter};
+use crate::icounter::{icounter_state, validate_icounter};
 use crate::points::us_ts;
 use crate::series::series_state;
 use crate::state::{state_state, validate_state};
@@ -122,5 +123,35 @@ fn explain_state(s: state_state) -> JsonB {
         "last_ts": t(s.ts[n - 1]),
         "span_seconds": (s.ts[n - 1] - s.ts[0]) as f64 / 1e6,
         "points": points,
+    }))
+}
+
+#[pg_extern(stable, parallel_safe, name = "explain")]
+fn explain_icounter(cs: icounter_state) -> JsonB {
+    validate_icounter(&cs);
+    JsonB(json!({
+        "type": "icounter_state",
+        "timezone": "UTC",
+        "v": cs.v,
+        "policy": cs.policy,
+        "n": cs.n,
+        "first_ts": t(cs.first_ts),
+        "first_val": cs.first_val,
+        "first_epoch": cs.first_epoch,
+        "last_ts": t(cs.last_ts),
+        "last_val": cs.last_val,
+        "last_epoch": cs.last_epoch,
+        "span_seconds": (cs.last_ts - cs.first_ts) as f64 / 1e6,
+        "delta": cs.delta.to_string(),
+        "drops": cs.drops,
+        "epoch_changes": cs.epoch_changes,
+        "bucket_start": ot(cs.bucket_start),
+        "bucket_end": ot(cs.bucket_end),
+        "skipped_gaps": cs.skipped_gaps,
+        "rollover_count": cs.rollover_count,
+        "rollover_max": cs.rollover_max,
+        "rollover_step": cs.rollover_step,
+        "rollover_near_max": cs.rollover_near_max,
+        "rollover_near_zero": cs.rollover_near_zero,
     }))
 }

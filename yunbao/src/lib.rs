@@ -7,6 +7,7 @@ use pgrx::prelude::*;
 pub mod argminmax;
 pub mod counter;
 pub mod explain;
+pub mod icounter;
 pub mod points;
 pub mod quality;
 pub mod series;
@@ -52,6 +53,53 @@ CREATE AGGREGATE rollup(counter_state) (
     SFUNC = yb_counter_rollup_trans, STYPE = internal, FINALFUNC = yb_counter_rollup_final,
     COMBINEFUNC = yb_counter_rollup_combine, SERIALFUNC = yb_counter_rollup_serial,
     DESERIALFUNC = yb_counter_rollup_deserial, PARALLEL = SAFE);
+-- counter_agg (bigint & integer exact overloads) ----------------------------
+CREATE AGGREGATE counter_agg(ts timestamptz, value bigint) (
+    SFUNC = yb_icounter_trans, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value bigint, policy text) (
+    SFUNC = yb_icounter_trans_p, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value bigint, policy text, epoch bigint) (
+    SFUNC = yb_icounter_trans_pe, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value bigint, policy text, epoch bigint, bucket tstzrange) (
+    SFUNC = yb_icounter_trans_peb, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value bigint, policy text, epoch bigint, bucket tstzrange, rollover_max bigint, rollover_step bigint, rollover_near_max bigint, rollover_near_zero bigint) (
+    SFUNC = yb_icounter_trans_roll, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+
+CREATE AGGREGATE counter_agg(ts timestamptz, value integer) (
+    SFUNC = yb_i4counter_trans, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value integer, policy text) (
+    SFUNC = yb_i4counter_trans_p, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value integer, policy text, epoch bigint) (
+    SFUNC = yb_i4counter_trans_pe, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE counter_agg(ts timestamptz, value integer, policy text, epoch bigint, bucket tstzrange) (
+    SFUNC = yb_i4counter_trans_peb, STYPE = internal, FINALFUNC = yb_icounter_final,
+    COMBINEFUNC = yb_icounter_combine, SERIALFUNC = yb_icounter_serial,
+    DESERIALFUNC = yb_icounter_deserial, PARALLEL = SAFE);
+
+CREATE AGGREGATE rollup(icounter_state) (
+    SFUNC = yb_icounter_rollup_trans, STYPE = internal, FINALFUNC = yb_icounter_rollup_final,
+    COMBINEFUNC = yb_icounter_rollup_combine, SERIALFUNC = yb_icounter_rollup_serial,
+    DESERIALFUNC = yb_icounter_rollup_deserial, PARALLEL = SAFE);
+CREATE AGGREGATE rollup(icounter_state, on_overlap text, gap text) (
+    SFUNC = yb_icounter_rollup_trans2, STYPE = internal, FINALFUNC = yb_icounter_rollup_final,
+    COMBINEFUNC = yb_icounter_rollup_combine, SERIALFUNC = yb_icounter_rollup_serial,
+    DESERIALFUNC = yb_icounter_rollup_deserial, PARALLEL = SAFE);
 -- series / resample ---------------------------------------------------------
 CREATE AGGREGATE series_agg(ts timestamptz, value double precision) (
     SFUNC = yb_points_trans, STYPE = internal, FINALFUNC = yb_series_final,
