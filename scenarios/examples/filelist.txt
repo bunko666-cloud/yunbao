@@ -16,3 +16,8 @@ scenarios/examples/  雲豹自包含應用案例與功能測試（S01–S16）
 - S14_host_slo_state_duration.sql      主機 SLO 可用率與狀態持續時間（state_duration + unknown）
 - S15_nic_64bit_exact_counter.sql      Linux 64-bit 高流量計數器（> 2^53 精確 bigint 多載）
 - S16_array_packed_table.sql           array_agg() 壓縮存表＋*_from_arrays 免展開直算
+S17_asof_lookup.sql             ASOF 時間對齊取值（value_at / values_at / state_at + linear/locf/max_gap）
+S18_disk_growth_trend.sql       DBGuard 磁碟空間成長斜率與 7 天預測（linear_trend / predict_at）
+S19_lttb_downsampling.sql       LTTB 視覺極值保留降採樣（100 點壓成 12 點保留尖峰與低谷）
+S20_state_episodes.sql          主機連續狀態事件段（state_episodes 合併區段、斷訊拆段與 state_duration 守恆）
+S21_bucket_ohlc_stats.sql       桶內 OHLC 與連續時間加權統計（bucket_ohlc / time_weighted_stats）

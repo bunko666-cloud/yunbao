@@ -91,3 +91,10 @@ FROM (
 ## 授權
 
 採用 [PostgreSQL License](LICENSE)。
+
+## 0.4.0-dev 新功能封板項目（本地開發中）
+- **時間區間與離散狀態**：`time_in_range` / `bucket_time_in_range`、`state_agg` / `state_duration` / `bucket_state_duration` / `state_episodes`
+- **精確 64 位元整數計數器**：`counter_agg(timestamptz, bigint|int4)`（`i128` 精確運算回傳 `numeric`，無 `float8` \(2^{53}\) 精度遺失）
+- **陣列封裝直接入口**：`series_from_arrays`、`state_from_arrays`、`counter_from_arrays`
+- **ASOF / 趨勢 / 降採樣 / 統計**：`value_at` / `values_at` / `state_at`、`linear_trend` / `predict_at`、`lttb`、`bucket_ohlc` / `time_weighted_stats`
+- **驗證規模**：21 支真實情境 SQL 案例（`S01`–`S21`）＋ Python/NumPy 亂序隨機對照驗證器（`scenarios/oracle_compare.py`）

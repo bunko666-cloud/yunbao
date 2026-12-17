@@ -416,7 +416,7 @@ def main():
     check_lttb(rng, trials=5)
     check_episodes(rng, trials=5)
     check_ohlc_and_twstats(rng, trials=5)
-    print(f"ORACLE COMPARE PASS on {DB}: 20 randomized out-of-order trials matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
+    print(f"ORACLE COMPARE PASS on {DB}: 45 randomized out-of-order trials across 9 function families matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
 
 
 if __name__ == "__main__":

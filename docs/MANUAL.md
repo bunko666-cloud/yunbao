@@ -327,3 +327,36 @@ yunbao.arg_min(arg, val)
 ```bash
 python3 scenarios/oracle_compare.py <your_database>
 ```
+
+---
+
+## 0.4.0-dev 新增查詢家族（ASOF、趨勢、LTTB、事件段、OHLC 與時間加權統計）
+
+### 1. ASOF 時間對齊取值
+- `yunbao.value_at(s series_state, at timestamptz, method text DEFAULT 'locf', max_gap interval DEFAULT NULL) -> float8`
+- `yunbao.values_at(s series_state, ats timestamptz[], method text DEFAULT 'locf', max_gap interval DEFAULT NULL) -> TABLE(ts timestamptz, val float8)`
+- `yunbao.state_at(s state_state, at timestamptz, max_gap interval DEFAULT NULL) -> text`
+
+針對無原生 `ASOF JOIN` 的 PostgreSQL，直接在有序狀態上以 \(O(\log n)\) 二分搜尋取任意時間點的值或狀態，並內建 `locf`／`linear` 插值與 `max_gap` 斷訊保護（越界或超過 `max_gap` 誠實回傳 `NULL`）。
+
+### 2. 線性趨勢斜率與預測（OLS）
+- `yunbao.linear_trend(s series_state, unit interval DEFAULT '1 second') -> TABLE(slope float8, intercept float8, r2 float8, n bigint, origin_ts timestamptz)`
+- `yunbao.predict_at(s series_state, target_ts timestamptz) -> float8`
+
+以首點 `origin_ts` 為原點做最小平方法線性回歸，避免 epoch 微秒平方溢位；可直接指定 `unit => '1 day'` 得出「每天成長 GB 數」，並以 `predict_at` 外推未來容量。
+
+### 3. 視覺極值保留降採樣（LTTB）
+- `yunbao.lttb(s series_state, target_points int4) -> TABLE(ts timestamptz, val float8)`
+
+實作 Largest-Triangle-Three-Buckets 演算法，將大量點壓縮至 `target_points`（必須 `>= 2`），保留首尾點與視覺上的尖峰／低谷，適合前端折線圖呈現。
+
+### 4. 連續狀態事件段（Gaps-and-Islands）
+- `yunbao.state_episodes(s state_state, max_gap interval DEFAULT NULL, unit interval DEFAULT '1 second') -> TABLE(state text, is_unknown boolean, start_ts timestamptz, end_ts timestamptz, duration float8, readings bigint)`
+
+將連續相同狀態的心跳合併成單一事件段（含起迄時間、持續時間與筆數）；遇到狀態切換或間隔超過 `max_gap` 時誠實切出 `is_unknown = true` 斷訊段，且各狀態加總與 `state_duration` 完全守恆。
+
+### 5. 桶內 OHLC 與連續時間加權統計
+- `yunbao.bucket_ohlc(s series_state, start timestamptz, stop timestamptz, width interval) -> TABLE(bucket_start, bucket_end, open, high, low, close, readings, status)`
+- `yunbao.time_weighted_stats(s series_state, method text DEFAULT 'linear', max_gap interval DEFAULT NULL) -> TABLE(twa, stddev, min_val, max_val, open_val, close_val, covered_seconds, gap_seconds, readings)`
+
+一次產出每桶開高低收（空桶明確標記 `status = 'empty'`），以及連續時間精確解析的時間加權平均（`twa`）與時間加權標準差（`stddev`），支援 `linear`／`locf` 與 `max_gap` 斷訊排除。
