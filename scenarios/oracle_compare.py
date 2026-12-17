@@ -6,6 +6,7 @@ Python / NumPy (numpy.trapezoid + minimal pure-Python reference logic).
 Usage:
     python3 scenarios/oracle_compare.py [dbname]
 """
+import math
 import random
 import subprocess
 import sys
@@ -234,6 +235,63 @@ def check_trend(rng: random.Random, trials: int = 5):
         assert abs(pg_ic - float(py_ic)) <= 1e-8, f"trend ic {pg_ic} vs {py_ic}"
         assert abs(pg_pred - py_pred) <= 1e-7, f"trend pred {pg_pred} vs {py_pred}"
 
+
+def py_lttb(secs, vals, k):
+    n = len(secs)
+    if n <= k:
+        return list(zip(secs, vals))
+    t0 = secs[0]
+    xs = [float((t - t0) * 1_000_000) for t in secs]
+    out = [(secs[0], vals[0])]
+    a_idx = 0
+    bs = (n - 2) / (k - 2)
+    for i in range(k - 2):
+        avg_start = int(math.floor((i + 1) * bs)) + 1
+        avg_end = min(int(math.floor((i + 2) * bs)) + 1, n)
+        if avg_start >= n - 1 or avg_start >= avg_end:
+            avg_x, avg_y = xs[n - 1], vals[n - 1]
+        else:
+            cnt = avg_end - avg_start
+            avg_x = sum(xs[avg_start:avg_end]) / cnt
+            avg_y = sum(vals[avg_start:avg_end]) / cnt
+        ro = int(math.floor(i * bs)) + 1
+        rt = min(int(math.floor((i + 1) * bs)) + 1, n - 1)
+        ax, ay = xs[a_idx], vals[a_idx]
+        best_idx = ro
+        max_area = -1.0
+        for j in range(ro, rt):
+            area = abs((ax - avg_x) * (vals[j] - ay) - (ax - xs[j]) * (avg_y - ay))
+            if area > max_area:
+                max_area = area
+                best_idx = j
+        out.append((secs[best_idx], vals[best_idx]))
+        a_idx = best_idx
+    out.append((secs[n - 1], vals[n - 1]))
+    return out
+
+
+def check_lttb(rng: random.Random, trials: int = 5):
+    for k in range(trials):
+        n = rng.randint(25, 60)
+        target = rng.randint(5, 12)
+        secs = sorted(rng.sample(range(0, 7200), n))
+        vals = [round(rng.uniform(-50.0, 50.0), 3) for _ in secs]
+        expected = py_lttb(secs, vals, target)
+        rows = list(zip(secs, vals))
+        rng.shuffle(rows)
+        vals_sql = ",\n".join(f"('{ts_iso(s)}'::timestamptz, {v}::float8)" for s, v in rows)
+        out = run_psql(
+            f"""
+            WITH s AS (SELECT yunbao.series_agg(ts, v) AS st FROM (VALUES {vals_sql}) t(ts, v))
+            SELECT extract(epoch FROM l.ts - '{ts_iso(0)}'::timestamptz)::bigint, l.val
+            FROM s, LATERAL yunbao.lttb(s.st, {target}) l;
+            """
+        )
+        got = [(int(line.split("|")[0]), float(line.split("|")[1])) for line in out.splitlines()]
+        assert len(got) == len(expected), f"lttb len {len(got)} vs {len(expected)}"
+        for (gs, gv), (es, ev) in zip(got, expected):
+            assert gs == es and abs(gv - ev) <= 1e-9, f"lttb mismatch {(gs, gv)} vs {(es, ev)}"
+
 def main():
     rng = random.Random(20261217)
     check_integral_and_range(rng, trials=10)
@@ -241,6 +299,7 @@ def main():
     check_bigint_counter(rng, trials=5)
     check_asof(rng, trials=5)
     check_trend(rng, trials=5)
+    check_lttb(rng, trials=5)
     print(f"ORACLE COMPARE PASS on {DB}: 20 randomized out-of-order trials matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
 
 

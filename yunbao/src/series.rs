@@ -797,3 +797,85 @@ fn predict_at(
     let x = ((ts_us(target_ts) - t0) as f64) / 1_000_000.0;
     Some(intercept + slope * x)
 }
+
+// ---------------------------------------------------------------------------
+// LTTB (Largest-Triangle-Three-Buckets) visual downsampling (0.4.0-dev)
+// ---------------------------------------------------------------------------
+
+/// Downsample a series_state to target_points while preserving visual peaks and valleys.
+#[pg_extern(immutable, parallel_safe)]
+fn lttb(
+    s: Option<series_state>,
+    target_points: Option<i32>,
+) -> TableIterator<'static, (name!(ts, TimestampWithTimeZone), name!(val, f64))> {
+    let mut rows: Vec<(TimestampWithTimeZone, f64)> = Vec::new();
+    let (Some(s), Some(tp)) = (s, target_points) else {
+        return TableIterator::new(rows);
+    };
+    validate_series(&s);
+    if tp < 2 {
+        error!("yunbao.lttb: target_points must be at least 2 (got {}); pass >= 2 so endpoints are preserved", tp);
+    }
+    let n = s.ts.len();
+    if n == 0 {
+        return TableIterator::new(rows);
+    }
+    let k = tp as usize;
+    if n <= k {
+        for i in 0..n {
+            rows.push((us_ts(s.ts[i]), s.vals[i]));
+        }
+        return TableIterator::new(rows);
+    }
+
+    let t0 = s.ts[0];
+    let x_at = |idx: usize| -> f64 { (s.ts[idx] - t0) as f64 };
+
+    rows.reserve(k);
+    // Always keep first point
+    rows.push((us_ts(s.ts[0]), s.vals[0]));
+    let mut a_idx: usize = 0;
+
+    let bucket_size = ((n - 2) as f64) / ((k - 2) as f64);
+
+    for i in 0..(k - 2) {
+        // Next bucket average point (C)
+        let avg_start = (((i + 1) as f64) * bucket_size).floor() as usize + 1;
+        let avg_end = ((((i + 2) as f64) * bucket_size).floor() as usize + 1).min(n);
+        let (avg_x, avg_y) = if avg_start >= n - 1 || avg_start >= avg_end {
+            (x_at(n - 1), s.vals[n - 1])
+        } else {
+            let mut sx = 0.0_f64;
+            let mut sy = 0.0_f64;
+            let cnt = (avg_end - avg_start) as f64;
+            for j in avg_start..avg_end {
+                sx += x_at(j);
+                sy += s.vals[j];
+            }
+            (sx / cnt, sy / cnt)
+        };
+
+        // Current bucket range
+        let range_offs = ((i as f64) * bucket_size).floor() as usize + 1;
+        let range_to = ((((i + 1) as f64) * bucket_size).floor() as usize + 1).min(n - 1);
+
+        let ax = x_at(a_idx);
+        let ay = s.vals[a_idx];
+        let mut best_idx = range_offs;
+        let mut max_area = -1.0_f64;
+
+        for j in range_offs..range_to {
+            let area = ((ax - avg_x) * (s.vals[j] - ay) - (ax - x_at(j)) * (avg_y - ay)).abs();
+            if area > max_area {
+                max_area = area;
+                best_idx = j;
+            }
+        }
+        rows.push((us_ts(s.ts[best_idx]), s.vals[best_idx]));
+        a_idx = best_idx;
+    }
+
+    // Always keep last point
+    rows.push((us_ts(s.ts[n - 1]), s.vals[n - 1]));
+    TableIterator::new(rows)
+}
