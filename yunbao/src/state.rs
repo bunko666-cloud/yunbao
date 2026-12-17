@@ -420,3 +420,71 @@ fn state_at(
         None
     }
 }
+
+// ---------------------------------------------------------------------------
+// Contiguous state episodes / gaps-and-islands on state_state (0.4.0-dev)
+// ---------------------------------------------------------------------------
+
+/// Merge contiguous segments of the same state into episodes (splits on state change or max_gap).
+#[pg_extern(immutable, parallel_safe)]
+fn state_episodes(
+    s: Option<state_state>,
+    max_gap: default!(Option<Interval>, "NULL"),
+    unit: default!(Option<Interval>, "'1 second'"),
+) -> TableIterator<
+    'static,
+    (
+        name!(state, Option<String>),
+        name!(is_unknown, bool),
+        name!(start_ts, TimestampWithTimeZone),
+        name!(end_ts, TimestampWithTimeZone),
+        name!(duration, f64),
+        name!(readings, i64),
+    ),
+> {
+    let mut rows: Vec<(Option<String>, bool, TimestampWithTimeZone, TimestampWithTimeZone, f64, i64)> =
+        Vec::new();
+    let Some(s) = s else {
+        return TableIterator::new(rows);
+    };
+    validate_state(&s);
+    if s.ts.len() < 2 {
+        return TableIterator::new(rows);
+    }
+    let gap_us = parse_opt_max_gap(max_gap);
+    let unit_us = parse_unit(unit);
+
+    // (state_opt, is_unknown, start_us, end_us, dur_us, readings)
+    let mut ep: Option<(Option<String>, bool, i64, i64, i128, i64)> = None;
+
+    for i in 0..(s.ts.len() - 1) {
+        let t0 = s.ts[i];
+        let t1 = s.ts[i + 1];
+        let dt = t1 - t0;
+        if dt <= 0 {
+            continue;
+        }
+        let is_unk = gap_us.is_some_and(|g| dt > g);
+        let st_opt = if is_unk { None } else { Some(s.states[i].clone()) };
+
+        match ep.as_mut() {
+            Some(cur) if cur.1 == is_unk && cur.0 == st_opt => {
+                cur.3 = t1;
+                cur.4 += dt as i128;
+                cur.5 += 1;
+            }
+            _ => {
+                if let Some((st, unk, st_us, en_us, dur_us, rds)) = ep.take() {
+                    rows.push((st, unk, us_ts(st_us), us_ts(en_us), (dur_us as f64) / (unit_us as f64), rds));
+                }
+                ep = Some((st_opt, is_unk, t0, t1, dt as i128, 1));
+            }
+        }
+    }
+
+    if let Some((st, unk, st_us, en_us, dur_us, rds)) = ep.take() {
+        rows.push((st, unk, us_ts(st_us), us_ts(en_us), (dur_us as f64) / (unit_us as f64), rds));
+    }
+
+    TableIterator::new(rows)
+}

@@ -292,6 +292,50 @@ def check_lttb(rng: random.Random, trials: int = 5):
         for (gs, gv), (es, ev) in zip(got, expected):
             assert gs == es and abs(gv - ev) <= 1e-9, f"lttb mismatch {(gs, gv)} vs {(es, ev)}"
 
+
+def check_episodes(rng: random.Random, trials: int = 5):
+    states_pool = ["UP", "DOWN", "DEGRADED"]
+    for k in range(trials):
+        n = rng.randint(8, 25)
+        secs = sorted(rng.sample(range(0, 7200), n))
+        sts = [rng.choice(states_pool) for _ in secs]
+        max_gap = 400
+        # Python reference episodes
+        eps = []
+        for i in range(n - 1):
+            dt = secs[i + 1] - secs[i]
+            unk = dt > max_gap
+            st = None if unk else sts[i]
+            if eps and eps[-1][0] == st and eps[-1][1] == unk:
+                eps[-1][3] = secs[i + 1]
+                eps[-1][4] += dt
+                eps[-1][5] += 1
+            else:
+                eps.append([st, unk, secs[i], secs[i + 1], dt, 1])
+
+        rows = list(zip(secs, sts))
+        rng.shuffle(rows)
+        vals_sql = ",\n".join(f"('{ts_iso(sec)}'::timestamptz, '{st}'::text)" for sec, st in rows)
+        out = run_psql(
+            f"""
+            WITH s AS (SELECT yunbao.state_agg(ts, st) AS st FROM (VALUES {vals_sql}) t(ts, st))
+            SELECT coalesce(e.state, '__NULL__'),
+                   e.is_unknown,
+                   extract(epoch FROM e.start_ts - '{ts_iso(0)}'::timestamptz)::bigint,
+                   extract(epoch FROM e.end_ts - '{ts_iso(0)}'::timestamptz)::bigint,
+                   e.duration,
+                   e.readings
+            FROM s, LATERAL yunbao.state_episodes(s.st, '{max_gap} seconds', '1 second') e;
+            """
+        )
+        got = []
+        for line in out.splitlines():
+            p0, p1, p2, p3, p4, p5 = line.split("|")
+            got.append([None if p0 == "__NULL__" else p0, p1 == "t", int(p2), int(p3), float(p4), int(p5)])
+        assert len(got) == len(eps), f"episodes len {len(got)} vs {len(eps)}"
+        for g, e in zip(got, eps):
+            assert g[0] == e[0] and g[1] == e[1] and g[2] == e[2] and g[3] == e[3] and abs(g[4] - e[4]) <= 1e-9 and g[5] == e[5], f"ep mismatch {g} vs {e}"
+
 def main():
     rng = random.Random(20261217)
     check_integral_and_range(rng, trials=10)
@@ -300,6 +344,7 @@ def main():
     check_asof(rng, trials=5)
     check_trend(rng, trials=5)
     check_lttb(rng, trials=5)
+    check_episodes(rng, trials=5)
     print(f"ORACLE COMPARE PASS on {DB}: 20 randomized out-of-order trials matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
 
 
