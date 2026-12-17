@@ -20,7 +20,7 @@
 
 **雲豹（Yúnbào，Formosan Clouded Leopard）** 源自臺灣高山森林最具代表性的原生貓科動物——臺灣雲豹（*Neofelis nebulosa brachyura*），以**敏捷、精準、能在險峻地形中穩健穿梭**著稱。
 
-這正是這套擴充的設計精神：在亂序封包、抄表抖動、計數器歸零、換錶空窗與感測器斷訊交錯的真實時序叢林裡，依然輕巧敏捷、步步精準、誠實不造假。
+這正是這套擴充的設計精神：在亂序封包、抄表抖動、計數器歸零、換錶空窗與感測器斷訊交錯的真實時序叢林裡，依然輕巧敏捷、步步精準、誠實不造假。完整柔性介紹請看 [**認識雲豹（`docs/STORY.md`）**](docs/STORY.md) 或 [部落格專文](https://bunko666-cloud.github.io/posts/meet-yunbao-pg19-time-series/)。
 
 ## 核心能力（`v0.4.0`）
 
@@ -100,8 +100,9 @@ FROM (
   - **Python 3.12 + NumPy**（[`scenarios/oracle_compare.py`](scenarios/oracle_compare.py)）：自動稽核 `pg_proc` 全部 51/51（100%）公開函式並做亂序隨機數學對照（`tol <= 1e-8`，`bigint` 精確為 `0`）。
   - **R 4.6.2**（[`scenarios/oracle_compare.R`](scenarios/oracle_compare.R)）：獨立對照 `lm()`、`approx()`、`rle()`、`diff()`、連續積分／標準差與柏林 DST。
 
-## 實戰部落格教學系列
+## 介紹故事與實戰部落格系列
 
+- [柔性介紹：認識雲豹（yunbao）——為什麼我們為 PostgreSQL 19 打造一頭在時序叢林裡敏捷奔跑的開源擴充](https://bunko666-cloud.github.io/posts/meet-yunbao-pg19-time-series/)（[English Edition](https://bunko666-cloud.github.io/posts/meet-yunbao-pg19-time-series-en/)）
 - [第 1 篇：智慧電表的四個真實陷阱（抄表抖動、尖峰膨脹 4.6 倍、換錶空窗與斷線需量）](https://bunko666-cloud.github.io/posts/yunbao01-pg19-smart-meter-tou/)
 - [第 2 篇：PostgreSQL 沒有原生 ASOF JOIN？不規則取樣、線性插值與斷訊保護](https://bunko666-cloud.github.io/posts/yunbao02-pg19-asof-join-resample/)
 - [第 3 篇：冷鏈倉儲與主機 SLO（`time_in_range`、`state_duration`、`state_episodes`）](https://bunko666-cloud.github.io/posts/yunbao03-pg19-cold-chain-host-slo/)

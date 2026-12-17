@@ -20,7 +20,7 @@
 
 **Yúnbào (雲豹)** literally means **Clouded Leopard** in Mandarin — specifically inspired by the **Formosan Clouded Leopard** (*Neofelis nebulosa brachyura*), an iconic native wild cat of Taiwan's mountain forests, renowned for its agility, balance, and precision across rugged terrain.
 
-That is the spirit behind this extension: moving swiftly and accurately through the messy, jagged terrain of real-world time-series data — out-of-order packets, clock jitter, counter rollovers, meter swaps, and sensor outages — without losing footing or fabricating numbers.
+That is the spirit behind this extension: moving swiftly and accurately through the messy, jagged terrain of real-world time-series data — out-of-order packets, clock jitter, counter rollovers, meter swaps, and sensor outages — without losing footing or fabricating numbers. Read the full story in [**Meet yunbao (`docs/STORY.en.md`)**](docs/STORY.en.md) or on the [blog (English)](https://bunko666-cloud.github.io/posts/meet-yunbao-pg19-time-series-en/).
 
 ## Key Capabilities (`v0.4.0`)
 
@@ -126,8 +126,9 @@ FROM s;
   - **R 4.6.2** ([`scenarios/oracle_compare.R`](scenarios/oracle_compare.R)): independent verification against R `lm()`, `approx()`, `rle()`, `diff()`, continuous integrals/stddev, and `POSIXct` `Europe/Berlin` DST transitions.
 - **Upgrade Verification**: Clean `0.3.0 → 0.4.0` upgrade script (`sql/yunbao--0.3.0--0.4.0.sql`) verified with 0-line `pg_proc` catalog diff against fresh `0.4.0` install.
 
-## Blog Tutorials (Traditional Chinese)
+## Blog & Tutorials
 
+- [Introduction (English): Meet yunbao — Why We Built a Nimble, Honest Time-Series Extension for PostgreSQL 19](https://bunko666-cloud.github.io/posts/meet-yunbao-pg19-time-series-en/) ([繁體中文版](https://bunko666-cloud.github.io/posts/meet-yunbao-pg19-time-series/))
 - [Part 1: Smart Meter & Time-of-Use Pitfalls (Snap, 4.6x Peak Inflation, Meter Swap, Outage Demand)](https://bunko666-cloud.github.io/posts/yunbao01-pg19-smart-meter-tou/)
 - [Part 2: No Native ASOF JOIN in PostgreSQL? Irregular Sampling, Linear Interpolation & `max_gap`](https://bunko666-cloud.github.io/posts/yunbao02-pg19-asof-join-resample/)
 - [Part 3: Cold-Chain Warehouses & Host SLO (`time_in_range`, `state_duration`, `state_episodes`)](https://bunko666-cloud.github.io/posts/yunbao03-pg19-cold-chain-host-slo/)
