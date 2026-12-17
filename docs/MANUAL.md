@@ -1,7 +1,7 @@
-# 雲豹 yunbao 使用手冊（0.4.0-dev 草稿）
+# 雲豹 yunbao 使用手冊（0.4.0 草稿）
 
 > 草稿，2026-12-17 臺北。對象是第一次使用雲豹的人。
-> 環境：PostgreSQL 19.0。雲豹 0.4.0-dev 目前只支援 PostgreSQL 19，尚未發布。
+> 環境：PostgreSQL 19.0。雲豹 0.4.0 目前只支援 PostgreSQL 19，尚未發布。
 > 範例數字來自 2026-12-17 在 PostgreSQL 19.0 上實際執行的結果。
 
 ## 1. 雲豹做什麼
@@ -20,7 +20,7 @@
 
 ```sql
 CREATE EXTENSION yunbao;
-SELECT yunbao.yunbao_version();  -- 0.4.0-dev
+SELECT yunbao.yunbao_version();  -- 0.4.0
 ```
 
 ## 2. 第一個例子：一段累計讀數用了多少
@@ -232,7 +232,7 @@ yunbao.quality_agg(ts, value, max_gap, spike_threshold, spike_mode)
 
 單點暴增在 `reset` 和 `ignore` 下都會多算。單點變成 0，在 `reset` 下會多算接近一整個累計值。先用 `quality_agg` 找出來，再決定是否剔除。
 
-## 11b. 不累計數值的時間積分與時間加權平均（0.4.0-dev）
+## 11b. 不累計數值的時間積分與時間加權平均（0.4.0）
 
 有些設備回報的不是累計值，而是當下的瞬時功率（W）、流量或開關調光狀態。這類資料直接用 `series_agg(ts, value)` 收進 `series_state`（一樣會依時間排序並處理無線亂序到達），再做時間積分或時間加權平均：
 
@@ -283,7 +283,7 @@ yunbao.arg_min(arg, val)
 
 ---
 
-## 10. 門檻超標時數（`time_in_range` / `bucket_time_in_range`，`0.4.0-dev`）
+## 10. 門檻超標時數（`time_in_range` / `bucket_time_in_range`，`0.4.0`）
 
 直接復用 `series_state`，精確計算不累計訊號落在指定門檻區間 `[lower, upper]` 內的持續時間：
 - `yunbao.time_in_range(s, lower DEFAULT NULL, upper DEFAULT NULL, method DEFAULT 'linear', max_gap DEFAULT NULL, unit DEFAULT '1 second') -> float8`
@@ -293,7 +293,7 @@ yunbao.arg_min(arg, val)
 
 ---
 
-## 11. 離散狀態持續時間（`state_agg` / `state_duration` / `bucket_state_duration`，`0.4.0-dev`）
+## 11. 離散狀態持續時間（`state_agg` / `state_duration` / `bucket_state_duration`，`0.4.0`）
 
 適用主機 `UP`/`DEGRADED`/`DOWN`、燈具 `ON`/`OFF`、產線稼動狀態等離散文字狀態：
 - `yunbao.state_agg(ts timestamptz, state text) -> yunbao.state_state`（自動排序、同時間戳同值去重、同時間戳異值報錯）。
@@ -303,7 +303,7 @@ yunbao.arg_min(arg, val)
 
 ---
 
-## 12. 64-bit / 32-bit 精確整數計數器多載（`icounter_state`，`0.4.0-dev`）
+## 12. 64-bit / 32-bit 精確整數計數器多載（`icounter_state`，`0.4.0`）
 
 - 傳入 `bigint` 或 `integer` 欄位給 `yunbao.counter_agg(ts, val, ...)` 時，自動分派至精確整數型別 `yunbao.icounter_state`（內部以 `i128` 累積，`yunbao.delta(icounter_state)` 回傳 `numeric`）。
 - 即使計數器讀數超過 IEEE-754 `float8` 的安全整數上限 \(2^{53} = 9{,}007{,}199{,}254{,}740{,}992\)，仍能精確到個位數，涵蓋 Linux 64-bit 網卡流量與 PostgreSQL `pg_stat_*` 累計指標。
@@ -311,7 +311,7 @@ yunbao.arg_min(arg, val)
 
 ---
 
-## 13. 陣列建構子（`*_from_arrays`，`0.4.0-dev`）
+## 13. 陣列建構子（`*_from_arrays`，`0.4.0`）
 
 當資料表為節省 tuple header 與索引空間，已先以 `array_agg()` 壓縮成並行陣列欄位 `(ts[], val[])` 儲存時，可免去 `unnest()` 展開與 `GROUP BY` 重聚，直接建構雲豹狀態：
 - `yunbao.series_from_arrays(ts timestamptz[], val float8[]) -> series_state`
@@ -330,7 +330,7 @@ python3 scenarios/oracle_compare.py <your_database>
 
 ---
 
-## 0.4.0-dev 新增查詢家族（ASOF、趨勢、LTTB、事件段、OHLC 與時間加權統計）
+## 0.4.0 新增查詢家族（ASOF、趨勢、LTTB、事件段、OHLC 與時間加權統計）
 
 ### 1. ASOF 時間對齊取值
 - `yunbao.value_at(s series_state, at timestamptz, method text DEFAULT 'locf', max_gap interval DEFAULT NULL) -> float8`

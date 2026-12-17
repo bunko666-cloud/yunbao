@@ -5,7 +5,7 @@
 <h1 align="center">雲豹 yunbao</h1>
 
 <p align="center">
-  給累計讀數與時序訊號用的 PostgreSQL 19 擴充（Rust / pgrx，<code>0.4.0-dev</code>）
+  給累計讀數與時序訊號用的 PostgreSQL 19 擴充（Rust / pgrx，<code>0.4.0</code>）
 </p>
 
 ---
@@ -27,7 +27,7 @@
 
 ```sql
 CREATE EXTENSION yunbao;
-SELECT yunbao.yunbao_version();  -- 0.4.0-dev
+SELECT yunbao.yunbao_version();  -- 0.4.0
 ```
 
 ### 1. 累計計數器（含 32-bit 封包溢位回繞與亂序到達）
@@ -92,7 +92,7 @@ FROM (
 
 採用 [PostgreSQL License](LICENSE)。
 
-## 0.4.0-dev 新功能封板項目（本地開發中）
+## 0.4.0 新增功能
 - **時間區間與離散狀態**：`time_in_range` / `bucket_time_in_range`、`state_agg` / `state_duration` / `bucket_state_duration` / `state_episodes`
 - **精確 64 位元整數計數器**：`counter_agg(timestamptz, bigint|int4)`（`i128` 精確運算回傳 `numeric`，無 `float8` \(2^{53}\) 精度遺失）
 - **陣列封裝直接入口**：`series_from_arrays`、`state_from_arrays`、`counter_from_arrays`
