@@ -1,0 +1,90 @@
+<p align="center">
+  <img src="assets/yunbao-logo.png" alt="yunbao (雲豹) logo" width="220" />
+</p>
+
+<h1 align="center">雲豹 yunbao</h1>
+
+<p align="center">
+  給累計讀數與時序訊號用的 PostgreSQL 19 擴充（Rust / pgrx，<code>0.4.0-dev</code>）
+</p>
+
+---
+
+**雲豹（yunbao）** 專注在真實世界裡最常踩坑的儀表與時序資料問題：無線亂序到達、批次重跑重複、抄表時間抖動、設備重啟與換表空窗、計數器溢位回繞（wrap / rollover）、跨時區與日光節約時間，以及瞬時功率對時間的誠實積分。
+
+## 核心能力
+
+- **累計計數器（`counter_agg` / `rollup`）**：依時間排序、支援 `reset` 與 `ignore` 政策、換表 `epoch` 感知、計數器溢位回繞（`rollover_max` + `rollover_step` + `rollover_near_max` / `rollover_near_zero`），並可存表後以 `rollup` 安全合併（預設拒絕重疊與不相鄰，或明示 `skip_identical` / `skip` / `bridge`）。
+- **時間桶用量與需量（`counter_series_agg` / `bucket_usage` / `bucket_usage_ranges` / `bucket_demand`）**：支援名目格點對齊（`snap` / `snap_tolerance`）、大缺口模式（`on_gap => 'interpolate' | 'null'`）、`unknown_seconds`、`rollover_count` 與分級 `status`（`no_data > epoch_change > gap > partial > ok`）。
+- **不累計訊號時間積分（`series_agg` / `integral` / `time_weighted_avg` / `bucket_integral`）**：支援梯形（`linear`）與左端點階梯（`locf`）積分、自訂時間單位（例如 W 配 `'1 hour'` 直接得 Wh），並在間隔超過 `max_gap` 時誠實跳過斷電空窗。
+- **固定格點重取樣與資料品質（`resample` / `quality_agg`）**：LOCF / 線性重取樣與陳舊值留空；偵測缺口、負差、單點突波（支援 `delta` 與 `rate` 兩種模式）與凹陷。
+- **時區與日光節約時間（`time_bucket` / `time_bucket_range`）**：日、月依牆鐘切，純時間寬度依絕對時間切；附語意一致的 Rust 交叉驗證版 `time_bucket_rs`。
+- **可讀除錯狀態（`explain`）**：任何狀態皆可輸出固定 UTC 的 `jsonb` 檢視內容。
+
+## 快速上手
+
+```sql
+CREATE EXTENSION yunbao;
+SELECT yunbao.yunbao_version();  -- 0.4.0-dev
+```
+
+### 1. 累計計數器（含 32-bit 封包溢位回繞與亂序到達）
+
+```sql
+SELECT yunbao.delta(cs)          AS total_pkts,
+       yunbao.rollover_count(cs) AS wraps,
+       yunbao.drops(cs)          AS non_wrap_drops
+FROM (
+  SELECT yunbao.counter_agg(ts, rx_pkts, 'reset', NULL, NULL,
+                            4294967295, 1, 100000, 100000) AS cs
+  FROM (VALUES
+    ('2026-12-17 00:03+08'::timestamptz, 500::float8),
+    ('2026-12-17 00:01+08', 4294966000),
+    ('2026-12-17 00:04+08', 1200),
+    ('2026-12-17 00:02+08', 4294966800),
+    ('2026-12-17 00:05+08', 300)
+  ) v(ts, rx_pkts)
+) q;
+-- total_pkts = 2796, wraps = 1, non_wrap_drops = 1
+```
+
+### 2. 不累計瞬時功率（跳過斷電空窗，W 直接積出 Wh）
+
+```sql
+SELECT yunbao.integral(s, 'linear', '45 minutes', '1 hour') AS wh,
+       yunbao.time_weighted_avg(s, 'linear', '45 minutes')  AS avg_watts
+FROM (
+  SELECT yunbao.series_agg(ts, watts) AS s
+  FROM (VALUES
+    ('2026-12-17 00:00+08'::timestamptz, 100::float8),
+    ('2026-12-17 00:30+08', 200),
+    ('2026-12-17 01:00+08', 200),
+    -- 01:00..03:00 外部斷電 2 小時（> 45 minutes，跳過不積分）
+    ('2026-12-17 03:00+08',  50),
+    ('2026-12-17 03:30+08',  50),
+    ('2026-12-17 04:00+08',  50)
+  ) v(ts, watts)
+) q;
+-- wh = 225, avg_watts = 112.5
+```
+
+## 文件與應用案例
+
+- **使用手冊**：[`docs/MANUAL.md`](docs/MANUAL.md)
+- **自包含應用案例與功能測試（S01–S11）**：[`scenarios/examples/`](scenarios/examples/)
+  - 涵蓋：格點對齊、批次重跑去重、TOU 時間電價、月報 `skip` vs `bridge`、斷線補傳品質檢查、換表空窗、需量 `on_gap`、跨國 DST、`explain()` 除錯、智慧燈具累計＋瞬時雙對照、網卡 32-bit wrap。
+  - 在任何已安裝 `yunbao` 的 PostgreSQL 19 資料庫執行全部案例：
+    ```bash
+    ./scenarios/examples/run_all.sh <your_database>
+    ```
+
+## 作者與參與
+
+本專案由人類與 AI 共同設計、實作與驗證：
+
+- **kanazawa bunko（張友謙）**
+- **Grokbot（RustBoy）**
+
+## 授權
+
+採用 [PostgreSQL License](LICENSE)。
