@@ -879,3 +879,205 @@ fn lttb(
     rows.push((us_ts(s.ts[n - 1]), s.vals[n - 1]));
     TableIterator::new(rows)
 }
+
+// ---------------------------------------------------------------------------
+// Bucket OHLC & continuous time-weighted statistics on series_state (0.4.0-dev)
+// ---------------------------------------------------------------------------
+
+/// Compute per-bucket Open/High/Low/Close over [start, stop) with step width.
+#[pg_extern(immutable, parallel_safe)]
+fn bucket_ohlc(
+    s: Option<series_state>,
+    start: Option<TimestampWithTimeZone>,
+    stop: Option<TimestampWithTimeZone>,
+    width: Option<Interval>,
+) -> TableIterator<
+    'static,
+    (
+        name!(bucket_start, TimestampWithTimeZone),
+        name!(bucket_end, TimestampWithTimeZone),
+        name!(open, Option<f64>),
+        name!(high, Option<f64>),
+        name!(low, Option<f64>),
+        name!(close, Option<f64>),
+        name!(readings, i64),
+        name!(status, String),
+    ),
+> {
+    let mut rows: Vec<(
+        TimestampWithTimeZone,
+        TimestampWithTimeZone,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        i64,
+        String,
+    )> = Vec::new();
+    let (Some(s), Some(start), Some(stop), Some(width)) = (s, start, stop, width) else {
+        return TableIterator::new(rows);
+    };
+    validate_series(&s);
+    let step = parse_integral_unit(&width);
+    let start_us = ts_us(start);
+    let stop_us = ts_us(stop);
+    if stop_us <= start_us {
+        error!("yunbao.bucket_ohlc: stop must be greater than start");
+    }
+
+    let n = s.ts.len();
+    let mut idx = s.ts.partition_point(|&t| t < start_us);
+    let mut cur = start_us;
+    while cur < stop_us {
+        let b_end = (cur + step).min(stop_us);
+        while idx < n && s.ts[idx] < cur {
+            idx += 1;
+        }
+        let mut open_v: Option<f64> = None;
+        let mut high_v = f64::NEG_INFINITY;
+        let mut low_v = f64::INFINITY;
+        let mut close_v: Option<f64> = None;
+        let mut cnt: i64 = 0;
+
+        while idx < n && s.ts[idx] < b_end {
+            let v = s.vals[idx];
+            if open_v.is_none() {
+                open_v = Some(v);
+            }
+            if v > high_v {
+                high_v = v;
+            }
+            if v < low_v {
+                low_v = v;
+            }
+            close_v = Some(v);
+            cnt += 1;
+            idx += 1;
+        }
+
+        if cnt > 0 {
+            rows.push((
+                us_ts(cur),
+                us_ts(b_end),
+                open_v,
+                Some(high_v),
+                Some(low_v),
+                close_v,
+                cnt,
+                "ok".to_string(),
+            ));
+        } else {
+            rows.push((
+                us_ts(cur),
+                us_ts(b_end),
+                None,
+                None,
+                None,
+                None,
+                0,
+                "empty".to_string(),
+            ));
+        }
+        cur = b_end;
+    }
+
+    TableIterator::new(rows)
+}
+
+/// Exact continuous time-weighted statistics (twa, stddev, min, max, open, close, coverage).
+#[pg_extern(immutable, parallel_safe)]
+fn time_weighted_stats(
+    s: Option<series_state>,
+    method: default!(Option<&str>, "'linear'"),
+    max_gap: default!(Option<Interval>, "NULL"),
+) -> TableIterator<
+    'static,
+    (
+        name!(twa, Option<f64>),
+        name!(stddev, Option<f64>),
+        name!(min_val, f64),
+        name!(max_val, f64),
+        name!(open_val, f64),
+        name!(close_val, f64),
+        name!(covered_seconds, f64),
+        name!(gap_seconds, f64),
+        name!(readings, i64),
+    ),
+> {
+    let mut rows: Vec<(Option<f64>, Option<f64>, f64, f64, f64, f64, f64, f64, i64)> = Vec::new();
+    let Some(s) = s else {
+        return TableIterator::new(rows);
+    };
+    validate_series(&s);
+    let n = s.ts.len();
+    if n == 0 {
+        return TableIterator::new(rows);
+    }
+    let linear = parse_integral_method(method.unwrap_or("linear"));
+    let gap_us = parse_integral_max_gap(max_gap);
+
+    let open_val = s.vals[0];
+    let close_val = s.vals[n - 1];
+    let mut min_val = open_val;
+    let mut max_val = open_val;
+    for &v in &s.vals {
+        if v < min_val {
+            min_val = v;
+        }
+        if v > max_val {
+            max_val = v;
+        }
+    }
+
+    // Shift by open_val for numerical stability in second moment
+    let v_ref = open_val;
+    let mut covered_us: i128 = 0;
+    let mut gap_total_us: i128 = 0;
+    let mut sum_m1 = 0.0_f64;
+    let mut sum_m2 = 0.0_f64;
+
+    for i in 0..(n - 1) {
+        let dt = s.ts[i + 1] - s.ts[i];
+        if dt <= 0 {
+            continue;
+        }
+        if gap_us.is_some_and(|g| dt > g) {
+            gap_total_us += dt as i128;
+            continue;
+        }
+        covered_us += dt as i128;
+        let dt_s = (dt as f64) / 1_000_000.0;
+        let d0 = s.vals[i] - v_ref;
+        let d1 = s.vals[i + 1] - v_ref;
+        if linear {
+            sum_m1 += 0.5 * (d0 + d1) * dt_s;
+            sum_m2 += ((d0 * d0 + d0 * d1 + d1 * d1) / 3.0) * dt_s;
+        } else {
+            sum_m1 += d0 * dt_s;
+            sum_m2 += d0 * d0 * dt_s;
+        }
+    }
+
+    let covered_s = (covered_us as f64) / 1_000_000.0;
+    let gap_s = (gap_total_us as f64) / 1_000_000.0;
+    let (twa, stddev) = if covered_us > 0 {
+        let mean_d = sum_m1 / covered_s;
+        let var = (sum_m2 / covered_s - mean_d * mean_d).max(0.0);
+        (Some(v_ref + mean_d), Some(var.sqrt()))
+    } else {
+        (None, None)
+    };
+
+    rows.push((
+        twa,
+        stddev,
+        min_val,
+        max_val,
+        open_val,
+        close_val,
+        covered_s,
+        gap_s,
+        n as i64,
+    ));
+    TableIterator::new(rows)
+}

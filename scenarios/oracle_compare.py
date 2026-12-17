@@ -336,6 +336,76 @@ def check_episodes(rng: random.Random, trials: int = 5):
         for g, e in zip(got, eps):
             assert g[0] == e[0] and g[1] == e[1] and g[2] == e[2] and g[3] == e[3] and abs(g[4] - e[4]) <= 1e-9 and g[5] == e[5], f"ep mismatch {g} vs {e}"
 
+
+def check_ohlc_and_twstats(rng: random.Random, trials: int = 5):
+    for k in range(trials):
+        n = rng.randint(10, 25)
+        secs = sorted(rng.sample(range(0, 3600), n))
+        vals = [round(rng.uniform(-20.0, 80.0), 3) for _ in secs]
+        max_gap = 400
+
+        # Independent continuous linear TWA & stddev in Python
+        cov = 0.0
+        gap = 0.0
+        m1 = 0.0
+        m2 = 0.0
+        for i in range(n - 1):
+            dt = float(secs[i + 1] - secs[i])
+            if dt > max_gap:
+                gap += dt
+                continue
+            v0, v1 = vals[i], vals[i + 1]
+            cov += dt
+            m1 += 0.5 * (v0 + v1) * dt
+            m2 += ((v0 * v0 + v0 * v1 + v1 * v1) / 3.0) * dt
+        py_twa = m1 / cov
+        py_std = math.sqrt(max(0.0, m2 / cov - py_twa * py_twa))
+
+        # Independent OHLC over 3 buckets of 1200s each
+        py_ohlc = []
+        for b in range(3):
+            lo, hi = b * 1200, (b + 1) * 1200
+            pts = [v for sec, v in zip(secs, vals) if lo <= sec < hi]
+            if pts:
+                py_ohlc.append((pts[0], max(pts), min(pts), pts[-1], len(pts), "ok"))
+            else:
+                py_ohlc.append((None, None, None, None, 0, "empty"))
+
+        rows = list(zip(secs, vals))
+        rng.shuffle(rows)
+        vals_sql = ",\n".join(f"('{ts_iso(sec)}'::timestamptz, {v}::float8)" for sec, v in rows)
+
+        out = run_psql(
+            f"""
+            WITH s AS (SELECT yunbao.series_agg(ts, v) AS st FROM (VALUES {vals_sql}) t(ts, v))
+            SELECT tw.twa, tw.stddev, tw.min_val, tw.max_val, tw.open_val, tw.close_val, tw.covered_seconds, tw.gap_seconds
+            FROM s, LATERAL yunbao.time_weighted_stats(s.st, 'linear', '{max_gap} seconds') tw;
+            """
+        )
+        pg_twa, pg_std, pg_min, pg_max, pg_open, pg_close, pg_cov, pg_gap = map(float, out.split("|"))
+        assert abs(pg_twa - py_twa) <= 1e-8, f"twstats twa {pg_twa} vs {py_twa}"
+        assert abs(pg_std - py_std) <= 1e-8, f"twstats std {pg_std} vs {py_std}"
+        assert pg_min == min(vals) and pg_max == max(vals) and pg_open == vals[0] and pg_close == vals[-1]
+        assert abs(pg_cov - cov) <= 1e-9 and abs(pg_gap - gap) <= 1e-9
+
+        out_b = run_psql(
+            f"""
+            WITH s AS (SELECT yunbao.series_agg(ts, v) AS st FROM (VALUES {vals_sql}) t(ts, v))
+            SELECT coalesce(b.open::text, 'NULL'), coalesce(b.high::text, 'NULL'),
+                   coalesce(b.low::text, 'NULL'), coalesce(b.close::text, 'NULL'),
+                   b.readings, b.status
+            FROM s, LATERAL yunbao.bucket_ohlc(s.st, '{ts_iso(0)}'::timestamptz, '{ts_iso(3600)}'::timestamptz, '1200 seconds') b;
+            """
+        )
+        lines = out_b.splitlines()
+        assert len(lines) == 3
+        for line, exp in zip(lines, py_ohlc):
+            o, h, l, c, rds, st = line.split("|")
+            assert int(rds) == exp[4] and st == exp[5]
+            if exp[5] == "ok":
+                assert abs(float(o) - exp[0]) <= 1e-9 and abs(float(h) - exp[1]) <= 1e-9
+                assert abs(float(l) - exp[2]) <= 1e-9 and abs(float(c) - exp[3]) <= 1e-9
+
 def main():
     rng = random.Random(20261217)
     check_integral_and_range(rng, trials=10)
@@ -345,6 +415,7 @@ def main():
     check_trend(rng, trials=5)
     check_lttb(rng, trials=5)
     check_episodes(rng, trials=5)
+    check_ohlc_and_twstats(rng, trials=5)
     print(f"ORACLE COMPARE PASS on {DB}: 20 randomized out-of-order trials matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
 
 
