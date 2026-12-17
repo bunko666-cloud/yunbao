@@ -207,12 +207,40 @@ def check_asof(rng: random.Random, trials: int = 5):
         for a, b in zip(pg_lin, py_lin):
             assert abs(a - float(b)) <= 1e-8, f"asof trial {k}: pg={a} py={b}"
 
+
+def check_trend(rng: random.Random, trials: int = 5):
+    for k in range(trials):
+        n = rng.randint(6, 20)
+        secs = sorted(rng.sample(range(0, 86400), n))
+        vals = [round(10.0 + 0.002 * s + rng.uniform(-1.5, 1.5), 3) for s in secs]
+        x_hr = np.array([(s - secs[0]) / 3600.0 for s in secs], dtype=np.float64)
+        y = np.array(vals, dtype=np.float64)
+        py_slope, py_ic = np.polyfit(x_hr, y, 1)
+        target_s = secs[-1] + 7200
+        py_pred = float(py_ic + py_slope * ((target_s - secs[0]) / 3600.0))
+
+        rows = list(zip(secs, vals))
+        rng.shuffle(rows)
+        vals_sql = ",\n".join(f"('{ts_iso(s)}'::timestamptz, {v}::float8)" for s, v in rows)
+        out = run_psql(
+            f"""
+            WITH s AS (SELECT yunbao.series_agg(ts, v) AS st FROM (VALUES {vals_sql}) t(ts, v))
+            SELECT t.slope, t.intercept, yunbao.predict_at(s.st, '{ts_iso(target_s)}'::timestamptz)
+            FROM s, LATERAL yunbao.linear_trend(s.st, '1 hour') t;
+            """
+        )
+        pg_slope, pg_ic, pg_pred = map(float, out.split("|"))
+        assert abs(pg_slope - float(py_slope)) <= 1e-8, f"trend slope {pg_slope} vs {py_slope}"
+        assert abs(pg_ic - float(py_ic)) <= 1e-8, f"trend ic {pg_ic} vs {py_ic}"
+        assert abs(pg_pred - py_pred) <= 1e-7, f"trend pred {pg_pred} vs {py_pred}"
+
 def main():
     rng = random.Random(20261217)
     check_integral_and_range(rng, trials=10)
     check_state_duration(rng, trials=5)
     check_bigint_counter(rng, trials=5)
     check_asof(rng, trials=5)
+    check_trend(rng, trials=5)
     print(f"ORACLE COMPARE PASS on {DB}: 20 randomized out-of-order trials matched NumPy/Python (tol <= 1e-8, bigint exact = 0)")
 
 

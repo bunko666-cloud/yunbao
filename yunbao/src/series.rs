@@ -717,3 +717,83 @@ fn values_at(
     }
     TableIterator::new(rows)
 }
+
+// ---------------------------------------------------------------------------
+// Linear trend (OLS) & prediction on series_state (0.4.0-dev)
+// ---------------------------------------------------------------------------
+
+fn ols_core(ts: &[i64], vals: &[f64], unit_us: i64) -> Option<(f64, f64, f64, i64)> {
+    let n = ts.len();
+    if n < 2 {
+        return None;
+    }
+    let t0 = ts[0];
+    let u = unit_us as f64;
+    let nf = n as f64;
+    let mut sum_x = 0.0_f64;
+    let mut sum_y = 0.0_f64;
+    for i in 0..n {
+        sum_x += ((ts[i] - t0) as f64) / u;
+        sum_y += vals[i];
+    }
+    let mx = sum_x / nf;
+    let my = sum_y / nf;
+    let mut sxx = 0.0_f64;
+    let mut sxy = 0.0_f64;
+    let mut syy = 0.0_f64;
+    for i in 0..n {
+        let dx = ((ts[i] - t0) as f64) / u - mx;
+        let dy = vals[i] - my;
+        sxx += dx * dx;
+        sxy += dx * dy;
+        syy += dy * dy;
+    }
+    if sxx == 0.0 {
+        return None;
+    }
+    let slope = sxy / sxx;
+    let intercept = my - slope * mx;
+    let r2 = if syy == 0.0 { 1.0 } else { ((sxy * sxy) / (sxx * syy)).clamp(0.0, 1.0) };
+    Some((slope, intercept, r2, t0))
+}
+
+/// Ordinary least-squares linear trend on series_state (origin at first timestamp).
+#[pg_extern(immutable, parallel_safe)]
+fn linear_trend(
+    s: Option<series_state>,
+    unit: default!(Option<Interval>, "'1 second'"),
+) -> TableIterator<
+    'static,
+    (
+        name!(slope, f64),
+        name!(intercept, f64),
+        name!(r2, f64),
+        name!(n, i64),
+        name!(origin_ts, TimestampWithTimeZone),
+    ),
+> {
+    let mut rows: Vec<(f64, f64, f64, i64, TimestampWithTimeZone)> = Vec::new();
+    let Some(s) = s else {
+        return TableIterator::new(rows);
+    };
+    validate_series(&s);
+    let unit_iv = unit.unwrap_or_else(|| Interval::from_seconds(1.0));
+    let unit_us = parse_integral_unit(&unit_iv);
+    if let Some((slope, intercept, r2, t0)) = ols_core(&s.ts, &s.vals, unit_us) {
+        rows.push((slope, intercept, r2, s.ts.len() as i64, us_ts(t0)));
+    }
+    TableIterator::new(rows)
+}
+
+/// Linearly extrapolate or evaluate the OLS trend of series_state at target_ts.
+#[pg_extern(immutable, parallel_safe)]
+fn predict_at(
+    s: Option<series_state>,
+    target_ts: Option<TimestampWithTimeZone>,
+) -> Option<f64> {
+    let (s, target_ts) = (s?, target_ts?);
+    validate_series(&s);
+    let (slope, intercept, _r2, t0) = ols_core(&s.ts, &s.vals, 1_000_000)?;
+    let x = ((ts_us(target_ts) - t0) as f64) / 1_000_000.0;
+    Some(intercept + slope * x)
+}
